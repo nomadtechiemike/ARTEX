@@ -172,6 +172,43 @@ func TestSetupInstallsFirewallBeforeWireGuard(t *testing.T) {
 	}
 }
 
+func TestRouterConfigAndRules(t *testing.T) {
+	c := testConfig(t)
+	if c.router.IsValid() {
+		t.Fatal("router enabled without ARTEX_VPN_ROUTER_CIDR")
+	}
+	for _, bad := range []string{"8.8.8.0/24", "172.30.0.0/25", "172.16.0.0/11", "not-a-cidr", "fd00::/64"} {
+		t.Setenv("ARTEX_VPN_ROUTER_CIDR", bad)
+		if _, err := readConfig(); err == nil {
+			t.Fatalf("accepted router network %q", bad)
+		}
+	}
+	t.Setenv("ARTEX_VPN_ROUTER_CIDR", "172.31.0.0/24")
+	c, err := readConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeCommands{route: `[{"dev":"eth0","gateway":"172.18.0.1"}]`}
+	if err := setup(context.Background(), c, f); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"iptables -w -A FORWARD -s 172.31.0.0/24 -o wg0 -j ACCEPT",
+		"iptables -w -A FORWARD -i wg0 -d 172.31.0.0/24 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
+		"iptables -w -t nat -A POSTROUTING -s 172.31.0.0/24 -o wg0 -j MASQUERADE",
+		"iptables -w -t mangle -A FORWARD -s 172.31.0.0/24 -o wg0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu",
+	} {
+		if !slices.Contains(f.calls, want) {
+			t.Errorf("missing router command %q", want)
+		}
+	}
+	for _, call := range f.calls {
+		if strings.HasPrefix(call, "ip6tables") && strings.Contains(call, "ACCEPT") {
+			t.Errorf("router opened IPv6: %s", call)
+		}
+	}
+}
+
 func TestSetupRejectsInvalidUplink(t *testing.T) {
 	c := testConfig(t)
 	for _, raw := range []string{`[]`, `[{"dev":"wg0","gateway":"172.18.0.1"}]`, `[{"dev":"eth0"}]`, `invalid`} {

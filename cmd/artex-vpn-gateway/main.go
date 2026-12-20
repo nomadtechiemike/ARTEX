@@ -32,8 +32,12 @@ const (
 )
 
 type config struct {
-	gateway   netip.Addr
-	clients   netip.Prefix
+	gateway netip.Addr
+	clients netip.Prefix
+	// router, when valid, is a client network whose traffic is forwarded and
+	// NATed into the tunnel (a routed default gateway), in addition to the
+	// SOCKS and DNS services the clients network uses.
+	router    netip.Prefix
 	tunnel    netip.Prefix
 	endpoint  netip.AddrPort
 	dns       netip.AddrPort
@@ -50,15 +54,17 @@ func readConfig() (config, error) {
 		return c, errors.New("ARTEX_VPN_CLIENT_CIDR must be an IPv4 subnet containing the gateway")
 	}
 	c.clients = c.clients.Masked()
-	private := false
-	for _, block := range []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16")} {
-		if block.Contains(c.clients.Addr()) && c.clients.Bits() >= block.Bits() {
-			private = true
-			break
-		}
-	}
-	if !private {
+	if !privateIPv4(c.clients) {
 		return c, errors.New("ARTEX_VPN_CLIENT_CIDR must be a private IPv4 subnet")
+	}
+	if raw := strings.TrimSpace(os.Getenv("ARTEX_VPN_ROUTER_CIDR")); raw != "" {
+		if c.router, err = netip.ParsePrefix(raw); err != nil || !c.router.Addr().Is4() || !privateIPv4(c.router.Masked()) {
+			return c, errors.New("ARTEX_VPN_ROUTER_CIDR must be a private IPv4 subnet")
+		}
+		c.router = c.router.Masked()
+		if c.router.Overlaps(c.clients) {
+			return c, errors.New("ARTEX_VPN_ROUTER_CIDR must not overlap ARTEX_VPN_CLIENT_CIDR")
+		}
 	}
 	if c.tunnel, err = netip.ParsePrefix(os.Getenv("ARTEX_VPN_TUNNEL_ADDRESS")); err != nil || !c.tunnel.Addr().Is4() || c.tunnel.Addr().IsUnspecified() {
 		return c, errors.New("ARTEX_VPN_TUNNEL_ADDRESS must be an IPv4 address with prefix")
@@ -74,6 +80,16 @@ func readConfig() (config, error) {
 		return c, errors.New("ARTEX_VPN_PEER_PUBLIC_KEY is required")
 	}
 	return c, nil
+}
+
+// privateIPv4 reports whether p lies wholly inside 10/8, 172.16/12 or 192.168/16.
+func privateIPv4(p netip.Prefix) bool {
+	for _, block := range []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16")} {
+		if block.Contains(p.Addr()) && p.Bits() >= block.Bits() {
+			return true
+		}
+	}
+	return false
 }
 
 type commandRunner interface {
@@ -149,6 +165,23 @@ func setup(ctx context.Context, c config, commands commandRunner) error {
 		args := append([]string{"-w", "-A"}, rule...)
 		if err := commands.run(ctx, "iptables", args...); err != nil {
 			return err
+		}
+	}
+	if c.router.IsValid() {
+		router := c.router.String()
+		// Forwarding is only ever allowed from the router network into the
+		// tunnel, never to another interface, so a routed client cannot reach
+		// the SOCKS clients, the uplink or any other internal network.
+		routerRules := [][]string{
+			{"-A", "FORWARD", "-s", router, "-o", "wg0", "-j", "ACCEPT"},
+			{"-A", "FORWARD", "-i", "wg0", "-d", router, "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"},
+			{"-t", "nat", "-A", "POSTROUTING", "-s", router, "-o", "wg0", "-j", "MASQUERADE"},
+			{"-t", "mangle", "-A", "FORWARD", "-s", router, "-o", "wg0", "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"},
+		}
+		for _, rule := range routerRules {
+			if err := commands.run(ctx, "iptables", append([]string{"-w"}, rule...)...); err != nil {
+				return err
+			}
 		}
 	}
 	steps := [][]string{

@@ -371,10 +371,21 @@ instead of using your real address. Exit pools and per-task rotation are not imp
 **Verified** against Proton (a task fetching `https://1.1.1.1/cdn-cgi/trace` reported the
 provider's address, not the host's) and with the tunnel brought down (the request failed).
 
-**Not covered.** Panel-side tools, the shared browser and the panel's own DNS still use the host's
-connection. Startup does not verify a handshake, and the endpoint address is not necessarily the
-externally observed exit address. Other traffic paths have not been independently verified, so do
-not rely on this for anonymity.
+**Panel traffic (optional).** By default only task workers use the VPN; panel-side tools (WebFetch,
+HTTP tools, enrichment, the shared browser) and the panel's DNS still use the host's connection. To
+route those too, add `docker-compose.vpn-panel.yml` as a third file (see `.env.example`). The gateway
+then acts as a router: it forwards and NATs the panel's internet traffic into the same tunnel, a
+helper container sets the panel's default route to the gateway, and the panel's DNS goes to the
+provider's resolver inside the tunnel. Docker-internal traffic (Postgres, runner, capture) is not
+routed. The gateway forwards router-network traffic only into the tunnel, never to another network.
+Known limits: the panel has direct internet for a few seconds while it starts or restarts, until the
+helper sets the route; connections to `host.docker.internal` and from other hosts to the panel's
+published ports are routed via the VPN too, so keep the panel bound to `127.0.0.1`; the panel's LLM
+provider also sees the VPN address.
+
+**Not covered.** Startup does not verify a handshake, and the endpoint address is not necessarily the
+externally observed exit address. IPv6 is blocked. Other traffic paths have not been independently
+verified, so do not rely on this for anonymity.
 
 Captured worker HTTP(S) uses the recording proxy's pacing; worker SOCKS bypasses
 capture and is not guaranteed to be paced. Pacing is best effort, not an

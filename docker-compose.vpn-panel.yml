@@ -1,0 +1,81 @@
+# Opt-in: route the panel's own internet traffic through the VPN too
+# (experimental). Use it together with docker-compose.vpn.yml, last:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.vpn.yml \
+#     -f docker-compose.vpn-panel.yml up -d
+#
+# docker-compose.vpn.yml covers the task workers. This file adds a router: the
+# gateway forwards and NATs the panel's traffic into the same WireGuard tunnel,
+# so WebFetch, HTTP tools, enrichment, the shared browser, DNS and the panel's
+# calls to the LLM provider all leave from the VPN's address, not yours.
+#
+# How it works: the panel joins an internal network with the gateway and a
+# small helper container, which shares the panel's network namespace, sets the
+# panel's default route to the gateway. Docker's own networks (Postgres, the
+# runner, capture) stay directly reachable; only internet traffic is routed.
+# The gateway only forwards router-network traffic into the tunnel, never to
+# another network.
+#
+# Limits:
+#  * Fail-open window: the panel has direct internet until the helper sets the
+#    route, a few seconds after the panel starts or restarts. The helper keeps
+#    re-applying the route; restart the stack if the panel container is
+#    restarted on its own.
+#  * Only the panel's published ports bound to 127.0.0.1 (the default) keep
+#    working; connections from other hosts would be answered via the VPN.
+#  * It changes who the LLM provider sees as the source address.
+
+services:
+  artex-vpn-gateway:
+    environment:
+      ARTEX_VPN_ROUTER_CIDR: ${ARTEX_ROUTER_SUBNET:-172.31.0.0/24}
+    sysctls:
+      net.ipv4.ip_forward: "1"
+    networks:
+      vpn-router-net:
+        ipv4_address: ${ARTEX_ROUTER_GATEWAY_IP:-172.31.0.2}
+
+  artex:
+    # Panel DNS lookups for external names go through the tunnel to the VPN
+    # provider's resolver; Docker's embedded DNS still answers container names.
+    dns:
+      - ${ARTEX_PANEL_DNS:-10.2.0.1}
+    networks:
+      vpn-router-net:
+        ipv4_address: ${ARTEX_ROUTER_PANEL_IP:-172.31.0.3}
+    depends_on:
+      artex-vpn-gateway:
+        condition: service_started
+
+  artex-vpn-route:
+    image: artex-vpn-gateway:local
+    network_mode: "service:artex"
+    cap_add:
+      - NET_ADMIN
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        gw="${ARTEX_ROUTER_GATEWAY_IP:-172.31.0.2}"
+        while true; do
+          if ip route show default | grep -q "via $$gw"; then :; else
+            ip route replace default via "$$gw" && echo "[vpn-route] default route via $$gw"
+          fi
+          sleep 10
+        done
+    depends_on:
+      artex:
+        condition: service_started
+      artex-vpn-gateway:
+        condition: service_started
+    restart: unless-stopped
+
+networks:
+  vpn-router-net:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${ARTEX_ROUTER_SUBNET:-172.31.0.0/24}
