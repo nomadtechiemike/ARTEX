@@ -1,0 +1,81 @@
+# Opt-in VPN for task traffic (experimental). Use together with the base file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.vpn.yml up -d
+#
+# With a dev overlay, add it last:
+#   docker compose -p artex-dev --env-file .env.dev \
+#     -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.vpn.yml up -d
+#
+# Path: worker -> per-task scope-enforcing egress proxy -> artex-vpn-gateway
+# (SOCKS5 + DNS over TCP) -> WireGuard tunnel -> target. The scope policy still
+# runs first; the gateway only replaces how the proxy reaches the internet.
+#
+# This makes egress-net internal, so task proxies have no direct route out; the
+# gateway is the only container with an uplink, and its firewall drops anything
+# that is not the WireGuard handshake or tunnel traffic. If the tunnel is down,
+# task traffic fails instead of leaking.
+#
+# NOT covered: panel-side tools, the shared browser, the panel's own DNS. See
+# docs/SANDBOX.md. Required settings (see .env.example, "VPN gateway"):
+#   ARTEX_VPN_PRIVATE_KEY_FILE   path to a file holding the WireGuard private key
+#   ARTEX_VPN_PEER_PUBLIC_KEY    provider server public key
+#   ARTEX_VPN_ENDPOINT           provider server public IPv4:port (not a hostname)
+#   ARTEX_VPN_TUNNEL_ADDRESS     your tunnel address, e.g. 10.2.0.2/32
+#   ARTEX_VPN_DNS                provider DNS IPv4:port (TCP), e.g. 10.2.0.1:53
+#
+# The first time you enable this, egress-net changes (fixed subnet, internal).
+# Stop the stack first (docker compose down) so Docker can recreate it.
+
+services:
+  artex-vpn-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.vpn-gateway
+    image: artex-vpn-gateway:local
+    cap_add:
+      - NET_ADMIN
+    # Only NET_ADMIN is added. The gateway configures routes and firewall as
+    # root, then drops to uid 10001 with no capabilities before serving.
+    security_opt:
+      - "no-new-privileges:true"
+    environment:
+      ARTEX_VPN_GATEWAY_IP: ${ARTEX_VPN_GATEWAY_IP:-172.30.0.2}
+      ARTEX_VPN_CLIENT_CIDR: ${ARTEX_EGRESS_SUBNET:-172.30.0.0/24}
+      ARTEX_VPN_TUNNEL_ADDRESS: ${ARTEX_VPN_TUNNEL_ADDRESS:?Set ARTEX_VPN_TUNNEL_ADDRESS (WireGuard Address, e.g. 10.2.0.2/32)}
+      ARTEX_VPN_ENDPOINT: ${ARTEX_VPN_ENDPOINT:?Set ARTEX_VPN_ENDPOINT (provider public IPv4:port)}
+      ARTEX_VPN_DNS: ${ARTEX_VPN_DNS:?Set ARTEX_VPN_DNS (provider DNS IPv4:port)}
+      ARTEX_VPN_PEER_PUBLIC_KEY: ${ARTEX_VPN_PEER_PUBLIC_KEY:?Set ARTEX_VPN_PEER_PUBLIC_KEY (provider public key)}
+    secrets:
+      - wireguard_private_key
+    networks:
+      egress-net:
+        ipv4_address: ${ARTEX_VPN_GATEWAY_IP:-172.30.0.2}
+      vpn-uplink: {}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  artex-runner:
+    environment:
+      ARTEX_WORKER_EGRESS_SOCKS: ${ARTEX_VPN_GATEWAY_IP:-172.30.0.2}:1080
+      ARTEX_WORKER_EGRESS_DNS: ${ARTEX_VPN_GATEWAY_IP:-172.30.0.2}:5353
+    depends_on:
+      - artex-vpn-gateway
+
+secrets:
+  wireguard_private_key:
+    file: ${ARTEX_VPN_PRIVATE_KEY_FILE:?Set ARTEX_VPN_PRIVATE_KEY_FILE (file containing the WireGuard private key)}
+
+networks:
+  egress-net:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${ARTEX_EGRESS_SUBNET:-172.30.0.0/24}
+  # The gateway's only route to the internet, used for the WireGuard UDP
+  # handshake to the provider endpoint. No other service joins it.
+  vpn-uplink:
+    driver: bridge

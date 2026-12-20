@@ -341,13 +341,40 @@ to conceal an OIC address or run real targets until those paths and failure
 scenarios are covered and independently verified. Kubernetes rejects this
 setting. With the setting unset, existing direct-dial behavior is unchanged.
 
-The experimental `artex-vpn-gateway` prototype is not integrated into Compose
-and is not ready for deployment. Its intended path is worker -> per-task
-scope-enforcing egress proxy -> gateway -> target; it does not replace the
-per-task policy. It configures one WireGuard peer and an IPv4-only tunnel,
-with IPv6 blocked by its firewall. The peer endpoint does not necessarily
-identify the externally observed exit IP. Startup does not verify a handshake,
-and a handshake alone would not prove DNS or traffic isolation.
+#### VPN gateway (experimental, Docker only)
+
+The `artex-vpn-gateway` routes task traffic through a WireGuard VPN. Path: worker -> per-task
+scope-enforcing egress proxy -> gateway -> WireGuard tunnel -> target. The per-task scope policy
+still runs first; the gateway only replaces how the proxy reaches the internet.
+
+**Enabling.** It is off by default and is deployment-wide: there is no per-task switch in the
+panel. When the overlay is in use, every task's traffic goes through the VPN; without it, nothing
+changes.
+
+1. Get a WireGuard config from your provider (Proton: account.protonvpn.com > Downloads >
+   WireGuard configuration, GNU/Linux, NetShield off). Save the private key to a file with mode 600.
+2. Set the variables listed in `.env.example` under "VPN gateway": `ARTEX_VPN_PRIVATE_KEY_FILE`,
+   `ARTEX_VPN_PEER_PUBLIC_KEY`, `ARTEX_VPN_ENDPOINT` (an IPv4 address and port, not a hostname),
+   `ARTEX_VPN_TUNNEL_ADDRESS` and `ARTEX_VPN_DNS` (with a port; the gateway queries it over TCP).
+3. Stop the stack, then start it with the overlay as the last file:
+   `docker compose -f docker-compose.yml -f docker-compose.vpn.yml up -d`. The overlay makes
+   `egress-net` internal on a fixed subnet (`ARTEX_EGRESS_SUBNET`, default `172.30.0.0/24`), which
+   is why the stack must be stopped once so Docker can recreate the network.
+
+**Disabling.** Stop the stack and start it without `docker-compose.vpn.yml`. `egress-net` is
+recreated as a normal network and tasks dial directly again.
+
+**Behavior.** The gateway's firewall allows only the WireGuard handshake to the endpoint and traffic
+on the tunnel; IPv6 is blocked and the tunnel is IPv4-only. With the tunnel down, task traffic fails
+instead of using your real address. Exit pools and per-task rotation are not implemented.
+
+**Verified** against Proton (a task fetching `https://1.1.1.1/cdn-cgi/trace` reported the
+provider's address, not the host's) and with the tunnel brought down (the request failed).
+
+**Not covered.** Panel-side tools, the shared browser and the panel's own DNS still use the host's
+connection. Startup does not verify a handshake, and the endpoint address is not necessarily the
+externally observed exit address. Other traffic paths have not been independently verified, so do
+not rely on this for anonymity.
 
 Captured worker HTTP(S) uses the recording proxy's pacing; worker SOCKS bypasses
 capture and is not guaranteed to be paced. Pacing is best effort, not an
