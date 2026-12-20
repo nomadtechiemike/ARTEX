@@ -80,3 +80,8 @@ benchmark-results/
 
 # ignore local docker compose override
 /docker-compose.override.yml
+
+# local development instance
+/.env.dev
+/docker-compose.dev.yml
+/keys-dev/
