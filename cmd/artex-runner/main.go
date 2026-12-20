@@ -170,6 +170,11 @@ func buildBackend() (sandbox.Backend, error) {
 	keysRoot := envOr(sandbox.EnvKeysRoot, sandbox.DefaultKeysRoot)
 	workerImage := envOr(sandbox.EnvWorkerImage, sandbox.DefaultWorkerImage)
 	proxyImage := envOr(sandbox.EnvProxyImage, sandbox.DefaultProxyImage)
+	workerEgressSOCKS := strings.TrimSpace(os.Getenv(sandbox.EnvWorkerEgressSOCKS))
+	workerEgressDNS := strings.TrimSpace(os.Getenv(sandbox.EnvWorkerEgressDNS))
+	if err := sandbox.ValidateWorkerGateway(workerEgressSOCKS, workerEgressDNS); err != nil {
+		return nil, err
+	}
 
 	switch kind := strings.ToLower(envOr(sandbox.EnvRunnerBackend, sandbox.BackendDocker)); kind {
 	case sandbox.BackendDocker:
@@ -209,6 +214,8 @@ func buildBackend() (sandbox.Backend, error) {
 			HostKeysRoot:      envOr("ARTEX_HOST_KEYS_ROOT", keysRoot),
 			TaskNetPrefix:     envOr(sandbox.EnvTaskNetPrefix, sandbox.DefaultTaskNetPrefix),
 			EgressNet:         envOr(sandbox.EnvEgressNet, sandbox.DefaultEgressNet),
+			WorkerEgressSOCKS: workerEgressSOCKS,
+			WorkerEgressDNS:   workerEgressDNS,
 			TaskDNS:           parseDNSList(os.Getenv("ARTEX_TASK_DNS")),
 			TaskExtraHosts:    parseExtraHosts(os.Getenv("ARTEX_TASK_EXTRA_HOSTS"), captureUpstream),
 			WorkerKVM:         envBool("ARTEX_WORKER_KVM"),
@@ -220,6 +227,9 @@ func buildBackend() (sandbox.Backend, error) {
 			ADBSerial:         adbSerial,
 		}), nil
 	case sandbox.BackendKubernetes:
+		if workerEgressSOCKS != "" {
+			return nil, fmt.Errorf("%s is not supported by the Kubernetes backend", sandbox.EnvWorkerEgressSOCKS)
+		}
 		cfg, err := sandbox.KubeConfigFromEnv()
 		if err != nil {
 			return nil, err

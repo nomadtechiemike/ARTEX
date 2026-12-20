@@ -1,4 +1,8 @@
 {
+  "Proxy for supported target requests. Supports <b>http / https / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = no global proxy.": "用于受支持的目标请求的代理。支持 <b>http / https / socks5</b>，可选 <code>user:pass</code> 认证。留空表示不使用全局代理。",
+  "Sandboxed worker traffic does not use this proxy, even with traffic capture enabled, and may connect directly. Do not rely on this setting to hide the worker's source IP.": "沙箱工作进程的流量不使用此代理，即使启用流量捕获也可能直接连接。不要依赖此设置隐藏工作进程的源 IP。",
+  "Address entered · applies to supported requests only": "已输入地址 · 仅适用于受支持的请求",
+  "No proxy address entered": "未输入代理地址",
   "- removed": "- 删除",
   "-1 = a broken stream goes straight to the outer intent rerun": "-1 = 断流直接交给外层的意图重跑",
   "-1 = hand the empty response through as-is": "-1 = 空响应直接原样交出",

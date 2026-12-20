@@ -196,6 +196,8 @@ services:
       # "off" skips the policy. See docs/SANDBOX.md.
       ARTEX_LANDLOCK: ${ARTEX_LANDLOCK:-enforce}
       ARTEX_EGRESS_NET: ${ARTEX_EGRESS_NET:-egress-net}
+      ARTEX_WORKER_EGRESS_SOCKS: ${ARTEX_WORKER_EGRESS_SOCKS:-}
+      ARTEX_WORKER_EGRESS_DNS: ${ARTEX_WORKER_EGRESS_DNS:-}
       ARTEX_TASK_DNS: ${ARTEX_TASK_DNS:-}
       ARTEX_TASK_EXTRA_HOSTS: ${ARTEX_TASK_EXTRA_HOSTS:-}
       ARTEX_WORKER_KVM: ${ARTEX_WORKER_KVM:-}
@@ -238,6 +240,7 @@ networks:
   egress-net:
     name: ${ARTEX_EGRESS_NET:-egress-net}
     driver: bridge
+    internal: ${ARTEX_EGRESS_INTERNAL:-false}
   capture-net:
     name: ${ARTEX_CAPTURE_NET:-capture-net}
     driver: bridge

@@ -1,4 +1,8 @@
 {
+  "Proxy for supported target requests. Supports <b>http / https / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = no global proxy.": "Proxy pour les requêtes prises en charge vers les cibles. Prend en charge <b>http / https / socks5</b>, avec authentification <code>user:pass</code> facultative. Vide = aucun proxy global.",
+  "Sandboxed worker traffic does not use this proxy, even with traffic capture enabled, and may connect directly. Do not rely on this setting to hide the worker's source IP.": "Le trafic des workers isolés n'utilise pas ce proxy, même lorsque la capture est activée, et peut se connecter directement. Ne comptez pas sur ce réglage pour masquer l'adresse IP source du worker.",
+  "Address entered · applies to supported requests only": "Adresse saisie · s'applique uniquement aux requêtes prises en charge",
+  "No proxy address entered": "Aucune adresse de proxy saisie",
   "- removed": "- supprimé",
   "-1 = a broken stream goes straight to the outer intent rerun": "-1 = un stream interrompu passe directement à la réexécution externe de l'intention",
   "-1 = hand the empty response through as-is": "-1 = transmettre la réponse vide telle quelle",

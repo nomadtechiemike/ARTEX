@@ -1,4 +1,8 @@
 {
+  "Proxy for supported target requests. Supports <b>http / https / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = no global proxy.": "Desteklenen hedef istekleri için proxy. İsteğe bağlı <code>user:pass</code> kimlik doğrulamasıyla <b>http / https / socks5</b> desteklenir. Boş = genel proxy yok.",
+  "Sandboxed worker traffic does not use this proxy, even with traffic capture enabled, and may connect directly. Do not rely on this setting to hide the worker's source IP.": "Sandbox içindeki worker trafiği, trafik kaydı açıkken bile bu proxy'yi kullanmaz ve doğrudan bağlanabilir. Worker'ın kaynak IP adresini gizlemek için bu ayara güvenmeyin.",
+  "Address entered · applies to supported requests only": "Adres girildi · yalnızca desteklenen istekler için geçerli",
+  "No proxy address entered": "Proxy adresi girilmedi",
   "- removed": "- kaldırıldı",
   "-1 = a broken stream goes straight to the outer intent rerun": "-1 = kopan akış doğrudan dıştaki niyet yeniden çalıştırmasına gider",
   "-1 = hand the empty response through as-is": "-1 = boş yanıtı olduğu gibi ilet",

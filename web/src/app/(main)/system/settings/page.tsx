@@ -472,20 +472,12 @@ export default function SystemSettingsPage() {
             <CardDescription>
               {rich(
                 t(
-                  "All agents' <b>target traffic</b> egresses through this proxy (hide the source IP / use a jump host). Supports <b>http / https / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = direct connection.",
+                  "Proxy for supported target requests. Supports <b>http / https / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = no global proxy.",
                 ),
               )}
               <br />
-              {rich(
-                t(
-                  "With <b>traffic capture</b> on, it acts as the recording proxy's <b>upstream</b> (traffic is still stored in full, then egresses through this proxy); with capture off, it is injected directly into the agent's bash / WebFetch egress. Independent of the web search proxy and the LLM proxy.",
-                ),
-              )}
-              <br />
-              {rich(
-                t(
-                  "<b>Note</b>: with <b>capture off</b>, socks5 relies on each CLI tool honoring <code>ALL_PROXY</code> (curl works; some tools may ignore it). If you mainly use socks5, enable traffic capture — on that path the MITM does the dialing itself, invisible to tools and reliably effective.",
-                ),
+              {t(
+                "Sandboxed worker traffic does not use this proxy, even with traffic capture enabled, and may connect directly. Do not rely on this setting to hide the worker's source IP.",
               )}
             </CardDescription>
           </CardHeader>
@@ -516,8 +508,8 @@ export default function SystemSettingsPage() {
             </div>
             <p className="text-muted-foreground text-xs">
               {globalProxyInput.trim()
-                ? t("Configured · all target traffic egresses through this proxy")
-                : t("Not configured · target traffic egresses directly")}
+                ? t("Address entered · applies to supported requests only")
+                : t("No proxy address entered")}
             </p>
           </CardContent>
         </Card>

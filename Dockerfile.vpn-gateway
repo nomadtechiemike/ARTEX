@@ -1,0 +1,20 @@
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY landlock/ ./landlock/
+COPY sandbox/ ./sandbox/
+COPY internal/managementnet/ ./internal/managementnet/
+COPY cmd/artex-vpn-gateway/ ./cmd/artex-vpn-gateway/
+ARG TARGETOS=linux
+ARG TARGETARCH
+RUN set -eu; \
+    case "${TARGETARCH}" in amd64|arm64) ;; *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; esac; \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" \
+      -o /out/artex-vpn-gateway ./cmd/artex-vpn-gateway; \
+    go version -m /out/artex-vpn-gateway | grep -q "GOARCH=${TARGETARCH}"
+
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    iproute2 iptables util-linux wireguard-tools && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/artex-vpn-gateway /usr/local/bin/artex-vpn-gateway
+ENTRYPOINT ["/usr/local/bin/artex-vpn-gateway"]

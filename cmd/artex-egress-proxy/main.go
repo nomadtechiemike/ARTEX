@@ -74,6 +74,23 @@ func main() {
 	if err := policy.SetDeny(deny); err != nil {
 		log.Fatalf("[egress-proxy] invalid deny policy: %v", err)
 	}
+	upstream := strings.TrimSpace(os.Getenv(sandbox.EnvWorkerEgressSOCKS))
+	dns := strings.TrimSpace(os.Getenv(sandbox.EnvWorkerEgressDNS))
+	if err := sandbox.ValidateWorkerGateway(upstream, dns); err != nil {
+		log.Fatalf("[egress-proxy] invalid worker gateway configuration: %v", err)
+	}
+	if upstream != "" {
+		dial, err := sandbox.SOCKSUpstreamDialer(upstream)
+		if err != nil {
+			log.Fatalf("[egress-proxy] invalid %s: %v", sandbox.EnvWorkerEgressSOCKS, err)
+		}
+		resolver, err := sandbox.GatewayDNSResolver(dns)
+		if err != nil {
+			log.Fatalf("[egress-proxy] invalid %s: %v", sandbox.EnvWorkerEgressDNS, err)
+		}
+		policy.Dialer = dial
+		policy.Resolver = resolver
+	}
 	proxy := sandbox.NewEgressProxy(policy)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

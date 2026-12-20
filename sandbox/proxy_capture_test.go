@@ -428,6 +428,113 @@ func TestEgressProxyCaptureUpstreamDownFailsClosed(t *testing.T) {
 	}
 }
 
+func TestSOCKSDoesNotUseCaptureAndRejectsUDP(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		capture     bool
+		command     byte
+		wantReply   byte
+		wantResolve int
+		wantDial    int
+	}{
+		{"connect without capture", false, 1, 5, 1, 1},
+		{"connect with capture", true, 1, 5, 1, 1},
+		{"udp without capture", false, 3, 7, 0, 0},
+		{"udp with capture", true, 3, 7, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pol, err := NewEgressPolicy("socks-test", []string{"allowed.example"}, []string{"127.0.0.1/32"}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var resolves, dials, captures int
+			var dialed string
+			pol.Resolver = func(context.Context, string) ([]netip.Addr, error) {
+				resolves++
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}
+			pol.Dialer = func(_ context.Context, _, addr string) (net.Conn, error) {
+				dials++
+				dialed = addr
+				return nil, errors.New("fixture refuses target connection")
+			}
+			proxy := NewEgressProxy(pol)
+			if tc.capture {
+				proxy.Capture = &CaptureChain{Dial: func(context.Context, string, string) (net.Conn, error) {
+					captures++
+					return nil, errors.New("fixture refuses capture connection")
+				}}
+			}
+			client, server := net.Pipe()
+			defer client.Close()
+			if err := client.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				proxy.handleSOCKS5Conn(context.Background(), server)
+			}()
+			if _, err := client.Write([]byte{5, 1, 0}); err != nil {
+				t.Fatal(err)
+			}
+			greeting := make([]byte, 2)
+			if _, err := io.ReadFull(client, greeting); err != nil || greeting[0] != 5 || greeting[1] != 0 {
+				t.Fatalf("greeting = %x, %v", greeting, err)
+			}
+			host := "allowed.example"
+			request := []byte{5, tc.command, 0, 3}
+			if tc.command == 1 {
+				request = append(request, byte(len(host)))
+				request = append(request, host...)
+				request = append(request, 1, 187)
+			}
+			if _, err := client.Write(request); err != nil {
+				t.Fatal(err)
+			}
+			reply := make([]byte, 10)
+			if _, err := io.ReadFull(client, reply); err != nil || reply[1] != tc.wantReply {
+				t.Fatalf("reply = %x, %v; want code %d", reply, err, tc.wantReply)
+			}
+			<-done
+			if resolves != tc.wantResolve || dials != tc.wantDial || captures != 0 {
+				t.Fatalf("resolver, target dial, capture dial = %d, %d, %d; want %d, %d, 0", resolves, dials, captures, tc.wantResolve, tc.wantDial)
+			}
+			if tc.wantDial != 0 && dialed != "127.0.0.1:443" {
+				t.Fatalf("dialed %q, want pinned address 127.0.0.1:443", dialed)
+			}
+		})
+	}
+}
+
+func TestCaptureDirectLegUsesPolicyDialer(t *testing.T) {
+	pol, _ := captureTestPolicy(t)
+	var calls atomic.Int32
+	pol.Dialer = func(_ context.Context, _, addr string) (net.Conn, error) {
+		if addr != "127.0.0.1:443" {
+			t.Errorf("dialed %q instead of pinned target", addr)
+		}
+		calls.Add(1)
+		return nil, errors.New("fixture upstream unavailable")
+	}
+	client, rec, _ := captureChain(t, pol)
+	resp, err := client.Get("http://allowed.example:443/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("HTTP status = %d, want 502", resp.StatusCode)
+	}
+	if _, err := client.Get("https://allowed.example:443/"); err == nil {
+		t.Fatal("CONNECT succeeded with the upstream unavailable")
+	}
+	seen, _ := rec.requests()
+	if len(seen) != 2 || calls.Load() != 2 {
+		t.Fatalf("capture requests = %v, upstream dials = %d; want two of each", seen, calls.Load())
+	}
+}
+
 func TestCaptureMarkerPasswordTaskID(t *testing.T) {
 	c := &CaptureChain{DirectPort: 3129, Token: "tok", TaskID: "42"}
 	if got := c.markerPassword(); got != "3129:tok:42" {

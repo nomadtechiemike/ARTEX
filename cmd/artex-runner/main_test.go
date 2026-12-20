@@ -9,6 +9,26 @@ import (
 	"github.com/Autumn-27/artex/sandbox"
 )
 
+func TestWorkerSOCKSConfigurationFailsClosed(t *testing.T) {
+	for _, tc := range []struct {
+		name, backend, upstream string
+	}{
+		{"invalid docker endpoint", "docker", "proxy.example:1080"},
+		{"unsupported kubernetes backend", "kubernetes", "127.0.0.1:1080"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(sandbox.EnvRunnerBackend, tc.backend)
+			t.Setenv(sandbox.EnvWorkerEgressSOCKS, tc.upstream)
+			t.Setenv(sandbox.EnvWorkerEgressDNS, "127.0.0.1:53")
+			t.Setenv(sandbox.EnvLandlockMode, sandbox.LandlockEnforce)
+			t.Setenv("ARTEX_MCP_PROFILES_FILE", "")
+			if _, err := buildBackend(); err == nil || !strings.Contains(err.Error(), sandbox.EnvWorkerEgressSOCKS) {
+				t.Fatalf("buildBackend error = %v, want explicit upstream configuration error", err)
+			}
+		})
+	}
+}
+
 func TestParseDNSList(t *testing.T) {
 	cases := []struct {
 		name  string

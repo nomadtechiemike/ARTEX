@@ -41,6 +41,8 @@ type DockerConfig struct {
 	HostKeysRoot      string                // host path backing KeysRoot, for the refused-roots gate
 	TaskNetPrefix     string                // default artex-task-
 	EgressNet         string                // default egress-net
+	WorkerEgressSOCKS string                // optional SOCKS5 IP:port for task proxy target dials
+	WorkerEgressDNS   string                // DNS IP:port on the same gateway, used only with SOCKS
 	// TaskDNS overrides the DNS servers of the egress proxy. The worker does
 	// not resolve names, so it keeps no DNS configuration. Empty keeps
 	// Docker's default (the embedded resolver at 127.0.0.11). On Docker
@@ -491,6 +493,43 @@ func (b *DockerBackend) checkNetwork(ctx context.Context, name string, internal 
 		}
 	}
 	return nil
+}
+
+func (b *DockerBackend) checkWorkerGateway(ctx context.Context) error {
+	gateway, err := gatewayEndpoint(b.cfg.WorkerEgressSOCKS)
+	if err != nil {
+		return err
+	}
+	resp, err := b.dockerDo(ctx, http.MethodGet, "/networks/"+url.PathEscape(b.cfg.EgressNet), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("inspect worker gateway network %s: HTTP %d", b.cfg.EgressNet, resp.StatusCode)
+	}
+	var network struct {
+		Driver     string
+		Internal   bool
+		Containers map[string]struct {
+			IPv4Address string
+			IPv6Address string
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&network); err != nil {
+		return fmt.Errorf("inspect worker gateway network: %w", err)
+	}
+	if network.Driver != "bridge" || !network.Internal {
+		return fmt.Errorf("worker gateway network %s must be an internal bridge", b.cfg.EgressNet)
+	}
+	for _, container := range network.Containers {
+		for _, raw := range []string{container.IPv4Address, container.IPv6Address} {
+			if pfx, err := netip.ParsePrefix(raw); err == nil && pfx.Addr().Unmap() == gateway.Addr() {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("worker gateway %s is not attached to network %s", gateway.Addr(), b.cfg.EgressNet)
 }
 
 func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal bool, taskID string) error {
@@ -1380,6 +1419,12 @@ func (b *DockerBackend) ensureTaskStateCapture(ctx context.Context, tc *taskCont
 	// panel restarted) recreates a chained proxy, which holds the old one.
 	sh := scopeFingerprint(scopeDomains, scopeCIDRs, denyRules)
 	extraHostsHash := extraHostsFingerprint(b.cfg.TaskExtraHosts)
+	if err := ValidateWorkerGateway(b.cfg.WorkerEgressSOCKS, b.cfg.WorkerEgressDNS); err != nil {
+		return nil, err
+	}
+	if b.cfg.WorkerEgressSOCKS != "" {
+		sh += "|socks=" + b.cfg.WorkerEgressSOCKS + "|dns=" + b.cfg.WorkerEgressDNS
+	}
 	if tc.capture {
 		sh += "|capture=" + b.cfg.CaptureUpstream + "|" + b.cfg.CaptureNet + "|" + tc.captureToken
 	}
@@ -1425,6 +1470,11 @@ func (b *DockerBackend) ensureTaskStateCapture(ctx context.Context, tc *taskCont
 			tc.proxyExtraHosts = ""
 		}
 		if proxyOK {
+			if b.cfg.WorkerEgressSOCKS != "" {
+				if err := b.checkWorkerGateway(ctx); err != nil {
+					return nil, err
+				}
+			}
 			if err := b.ensureWorkerStarted(ctx, tc); err != nil {
 				return nil, err
 			}
@@ -1453,8 +1503,13 @@ func (b *DockerBackend) ensureTaskStateCapture(ctx context.Context, tc *taskCont
 	if err := b.ensureNetwork(ctx, netName, true, taskID); err != nil {
 		return nil, err
 	}
-	if err := b.ensureNetwork(ctx, b.cfg.EgressNet, false, ""); err != nil {
+	if err := b.ensureNetwork(ctx, b.cfg.EgressNet, b.cfg.WorkerEgressSOCKS != "", ""); err != nil {
 		return nil, err
+	}
+	if b.cfg.WorkerEgressSOCKS != "" {
+		if err := b.checkWorkerGateway(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	// Recreate the proxy if it is missing or its scope/mappings changed.
@@ -1490,6 +1545,9 @@ func (b *DockerBackend) ensureTaskStateCapture(ctx context.Context, tc *taskCont
 			"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
 			"ARTEX_NEVER_CIDRS=" + never,
 			EnvADBAllowEndpoints + "=" + FormatADBAllowEndpoints(b.cfg.ADBAllowEndpoints),
+		}
+		if b.cfg.WorkerEgressSOCKS != "" {
+			proxyEnv = append(proxyEnv, EnvWorkerEgressSOCKS+"="+b.cfg.WorkerEgressSOCKS, EnvWorkerEgressDNS+"="+b.cfg.WorkerEgressDNS)
 		}
 		if b.cfg.ADBSerial != "" {
 			proxyEnv = append(proxyEnv, EnvADBSerial+"="+b.cfg.ADBSerial)

@@ -1,4 +1,8 @@
 {
+  "Proxy for supported target requests. Supports <b>http / https / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = no global proxy.": "Proxy cho các yêu cầu tới mục tiêu được hỗ trợ. Hỗ trợ <b>http / https / socks5</b>, với xác thực <code>user:pass</code> tùy chọn. Để trống = không có proxy toàn cục.",
+  "Sandboxed worker traffic does not use this proxy, even with traffic capture enabled, and may connect directly. Do not rely on this setting to hide the worker's source IP.": "Lưu lượng của worker trong sandbox không dùng proxy này, kể cả khi bật ghi lưu lượng, và có thể kết nối trực tiếp. Không dựa vào cài đặt này để ẩn IP nguồn của worker.",
+  "Address entered · applies to supported requests only": "Đã nhập địa chỉ · chỉ áp dụng cho các yêu cầu được hỗ trợ",
+  "No proxy address entered": "Chưa nhập địa chỉ proxy",
   "- removed": "- đã xóa",
   "-1 = a broken stream goes straight to the outer intent rerun": "-1 = luồng bị đứt sẽ chuyển thẳng sang lần chạy lại ý định ở lớp ngoài",
   "-1 = hand the empty response through as-is": "-1 = chuyển tiếp phản hồi trống nguyên trạng",

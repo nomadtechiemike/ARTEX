@@ -321,12 +321,44 @@ panel's own CA path. Turning capture on or off recreates the task's egress proxy
 and so does a new capture token (a panel restart): until the task's next command recreates it, a
 chained proxy that still holds the old token is refused by the recording proxy (`407`, a `502` for
 the worker).
-With capture off, or `ARTEX_CAPTURE_UPSTREAM` empty, the proxy dials targets directly as before.
+With capture off, or `ARTEX_CAPTURE_UPSTREAM` empty, the proxy normally dials targets directly.
+
+An experimental Docker-only `ARTEX_WORKER_EGRESS_SOCKS` setting sends the
+task proxy's policy-approved, pinned TCP connections through an unauthenticated
+SOCKS5 service at a literal IP:port. It covers the capture direct leg and
+worker SOCKS5 CONNECT too, and fails rather than falling back to a direct
+target dial when the upstream fails. `ARTEX_WORKER_EGRESS_DNS` is required:
+the task proxy sends target DNS queries over TCP to that literal IP:port
+instead of the system DNS service. Both endpoints must use the same IP.
+The runner requires its egress network to be internal; with the default Compose
+file, set `ARTEX_EGRESS_INTERNAL=true` and provide a separately configured
+SOCKS and TCP DNS gateway on that network.
+
+**This is not VPN or leak protection.** It does not configure or verify a VPN,
+a gateway kill switch, panel tools, the shared browser or other DNS paths. An
+internal Docker network alone cannot prove DNS isolation. Do not rely on this setting
+to conceal an OIC address or run real targets until those paths and failure
+scenarios are covered and independently verified. Kubernetes rejects this
+setting. With the setting unset, existing direct-dial behavior is unchanged.
+
+The experimental `artex-vpn-gateway` prototype is not integrated into Compose
+and is not ready for deployment. Its intended path is worker -> per-task
+scope-enforcing egress proxy -> gateway -> target; it does not replace the
+per-task policy. It configures one WireGuard peer and an IPv4-only tunnel,
+with IPv6 blocked by its firewall. The peer endpoint does not necessarily
+identify the externally observed exit IP. Startup does not verify a handshake,
+and a handshake alone would not prove DNS or traffic isolation.
+
+Captured worker HTTP(S) uses the recording proxy's pacing; worker SOCKS bypasses
+capture and is not guaranteed to be paced. Pacing is best effort, not an
+enforced security boundary. Exit pools and task-level rotation are not
+implemented.
 
 Limits: SOCKS5 (`ALL_PROXY`, the `nmap` wrapper) is not recorded, so a connect scan still reports a
 port open only when the egress proxy made the connection; a command that bypasses `HTTP(S)_PROXY`,
 or uses the direct leg itself, is enforced but not recorded. Chained traffic does not use the
-global egress proxy (the egress proxy dials targets, as it always did in sandbox mode). Exchanges
+global egress proxy (the egress proxy uses its own dialer, direct unless the experimental
+worker SOCKS upstream is configured). Exchanges
 are stored by host like every other capture. This is the Docker backend; the Kubernetes backend
 ignores the capture state.
 

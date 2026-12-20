@@ -1,4 +1,8 @@
 {
+  "Proxy for supported target requests. Supports <b>http / https / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = no global proxy.": "Proxy untuk permintaan target yang didukung. Mendukung <b>http / https / socks5</b>, dengan autentikasi <code>user:pass</code> opsional. Kosong = tanpa proxy global.",
+  "Sandboxed worker traffic does not use this proxy, even with traffic capture enabled, and may connect directly. Do not rely on this setting to hide the worker's source IP.": "Lalu lintas worker dalam sandbox tidak menggunakan proxy ini, bahkan saat perekaman lalu lintas aktif, dan dapat terhubung langsung. Jangan andalkan pengaturan ini untuk menyembunyikan IP sumber worker.",
+  "Address entered · applies to supported requests only": "Alamat dimasukkan · hanya berlaku untuk permintaan yang didukung",
+  "No proxy address entered": "Alamat proxy belum dimasukkan",
   "- removed": "- dihapus",
   "-1 = a broken stream goes straight to the outer intent rerun": "-1 = aliran yang terputus langsung diteruskan ke rerun intent luar",
   "-1 = hand the empty response through as-is": "-1 = respons kosong diteruskan apa adanya",

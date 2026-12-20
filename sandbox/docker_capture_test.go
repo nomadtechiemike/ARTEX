@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"net/http"
@@ -27,19 +28,22 @@ import (
 // noCaptureSubnet leaves the capture network out of the network list and
 // openCaptureNet reports it as not internal.
 type captureDocker struct {
-	mu              sync.Mutex
-	proxies         [][]string // Env of each proxy create
-	proxyExtraHosts [][]string
-	workers         []captureWorker
-	removed         []string
-	connects        []string // network of each connect call
-	workerID        int
-	noCaptureSubnet bool
-	openCaptureNet  bool
+	mu               sync.Mutex
+	proxies          [][]string // Env of each proxy create
+	proxyExtraHosts  [][]string
+	workers          []captureWorker
+	removed          []string
+	connects         []string // network of each connect call
+	workerID         int
+	noCaptureSubnet  bool
+	openCaptureNet   bool
+	internalEgress   bool
+	gatewayConnected bool
 }
 
 type captureWorker struct {
 	Binds      []string
+	Env        []string
 	Labels     map[string]string
 	ExtraHosts []string
 }
@@ -57,6 +61,12 @@ func (f *captureDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(nets)
 	case r.Method == http.MethodGet && p == "/networks/"+DefaultCaptureNet:
 		_ = json.NewEncoder(w).Encode(map[string]any{"Internal": !f.openCaptureNet, "Labels": map[string]string{}})
+	case r.Method == http.MethodGet && p == "/networks/"+DefaultEgressNet:
+		containers := map[string]any{}
+		if f.gatewayConnected {
+			containers["gateway"] = map[string]string{"IPv4Address": "172.30.0.2/24"}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Internal": f.internalEgress, "Driver": "bridge", "Containers": containers})
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/networks/") && strings.HasSuffix(p, "/connect"):
 		f.mu.Lock()
 		f.connects = append(f.connects, strings.TrimSuffix(strings.TrimPrefix(p, "/networks/"), "/connect"))
@@ -82,7 +92,7 @@ func (f *captureDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if strings.HasPrefix(r.URL.Query().Get("name"), "artex-worker-") {
-			f.workers = append(f.workers, captureWorker{Binds: spec.HostConfig.Binds, Labels: spec.Labels, ExtraHosts: spec.HostConfig.ExtraHosts})
+			f.workers = append(f.workers, captureWorker{Binds: spec.HostConfig.Binds, Env: spec.Env, Labels: spec.Labels, ExtraHosts: spec.HostConfig.ExtraHosts})
 			f.workerID++
 			_ = json.NewEncoder(w).Encode(map[string]string{"Id": "worker-" + string(rune('0'+f.workerID))})
 			return
@@ -143,6 +153,45 @@ func newCaptureBackend(t *testing.T, f http.Handler, upstream string) (*DockerBa
 
 func hasEnv(env []string, prefix string) bool {
 	return slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, prefix) })
+}
+
+func TestDockerWorkerSOCKSRequiresInternalNetwork(t *testing.T) {
+	for _, tc := range []struct {
+		internal, gateway bool
+		wantErr           string
+	}{
+		{false, true, "not internal"},
+		{true, false, "not attached"},
+		{true, true, ""},
+	} {
+		t.Run(fmt.Sprintf("internal=%t,gateway=%t", tc.internal, tc.gateway), func(t *testing.T) {
+			f := &captureDocker{internalEgress: tc.internal, gatewayConnected: tc.gateway}
+			b, _ := newCaptureBackend(t, f, "artex:8788")
+			b.cfg.WorkerEgressSOCKS = "172.30.0.2:1080"
+			b.cfg.WorkerEgressDNS = "172.30.0.2:53"
+			_, err := b.ensureTaskCapture(context.Background(), "socks", nil, nil, nil, &captureRequest{on: true, token: "token"})
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("gateway network error = %v, want %q", err, tc.wantErr)
+				}
+				proxies, _, _ := f.snapshot()
+				if len(proxies) != 0 {
+					t.Fatal("proxy created without a valid gateway network")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			proxies, workers, _ := f.snapshot()
+			if len(proxies) != 1 || envValue(proxies[0], EnvWorkerEgressSOCKS) != b.cfg.WorkerEgressSOCKS || envValue(proxies[0], EnvWorkerEgressDNS) != b.cfg.WorkerEgressDNS {
+				t.Fatalf("proxy upstream configuration = %v", proxies)
+			}
+			if len(workers) != 1 || hasEnv(workers[0].Env, EnvWorkerEgressSOCKS+"=") || hasEnv(workers[0].Env, EnvWorkerEgressDNS+"=") {
+				t.Fatalf("worker unexpectedly received upstream configuration: %v", workers)
+			}
+		})
+	}
 }
 
 // With a capture upstream, capture on chains the task's proxy and every new
