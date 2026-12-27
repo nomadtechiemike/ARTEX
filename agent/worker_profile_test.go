@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Autumn-27/artex/db"
@@ -68,6 +69,92 @@ func TestWorkerProfileKeyWithValidator(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestAcceptWorkerProfile covers the shared write-path predicate the planner's
+// add_intent uses to decide whether to store a profile on an intent. It must
+// agree with workerProfileKey: a well-formed, validated, non-base key is
+// accepted (and trimmed); everything else is rejected so the planner drops it.
+func TestAcceptWorkerProfile(t *testing.T) {
+	SetWorkerProfileValidator(func(k string) bool { return k == "web_recon" })
+	defer SetWorkerProfileValidator(nil)
+
+	cases := []struct {
+		raw     string
+		wantKey string
+		wantOK  bool
+	}{
+		{"web_recon", "web_recon", true},
+		{"  web_recon  ", "web_recon", true}, // trimmed
+		{"", "", false},
+		{"worker", "", false},    // base is never a selectable specialist
+		{"cloud", "", false},     // well-formed but validator rejects
+		{"web-recon", "", false}, // malformed (hyphen)
+		{"WebRecon", "", false},  // malformed (caps)
+	}
+	for _, tc := range cases {
+		t.Run(tc.raw, func(t *testing.T) {
+			key, ok := acceptWorkerProfile(tc.raw)
+			if ok != tc.wantOK || key != tc.wantKey {
+				t.Fatalf("acceptWorkerProfile(%q) = (%q,%v), want (%q,%v)", tc.raw, key, ok, tc.wantKey, tc.wantOK)
+			}
+		})
+	}
+
+	// With no validator installed, even a well-formed key is not selectable.
+	SetWorkerProfileValidator(nil)
+	if key, ok := acceptWorkerProfile("web_recon"); ok || key != "" {
+		t.Fatalf("no validator: got (%q,%v), want (\"\",false)", key, ok)
+	}
+}
+
+// TestBuiltinWorkerProfiles validates the shipped specialist catalog: every
+// profile has a well-formed key (so the server can seed it as a role='worker'
+// agent and the resolver can accept it), carries name/desc/prompt, and its
+// prompt is the base worker body plus a specialization (preserving worker
+// invariants). It also confirms a profile key is accepted once its row is
+// enabled (validator admits it) and rejected otherwise.
+func TestBuiltinWorkerProfiles(t *testing.T) {
+	profiles := BuiltinWorkerProfiles()
+	if len(profiles) == 0 {
+		t.Fatal("expected at least one built-in worker profile")
+	}
+	seen := map[string]bool{}
+	for _, p := range profiles {
+		t.Run(p.Key, func(t *testing.T) {
+			if !agentKeyRe.MatchString(p.Key) {
+				t.Fatalf("key %q does not satisfy agentKeyRe", p.Key)
+			}
+			if p.Key == workerBaseProfile {
+				t.Fatalf("profile key must not be the base %q", workerBaseProfile)
+			}
+			if seen[p.Key] {
+				t.Fatalf("duplicate profile key %q", p.Key)
+			}
+			seen[p.Key] = true
+			if strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Desc) == "" {
+				t.Fatalf("profile %q missing name/desc", p.Key)
+			}
+			if !strings.HasPrefix(p.Prompt, workerDefaultTmpl) {
+				t.Fatalf("profile %q prompt must extend the base worker template so invariants are preserved", p.Key)
+			}
+			if len(p.Prompt) <= len(workerDefaultTmpl) {
+				t.Fatalf("profile %q prompt adds no specialization", p.Key)
+			}
+		})
+	}
+
+	// A catalog key is selectable exactly when its (enabled) row is admitted.
+	key := profiles[0].Key
+	SetWorkerProfileValidator(func(k string) bool { return k == key })
+	defer SetWorkerProfileValidator(nil)
+	if got, ok := acceptWorkerProfile(key); !ok || got != key {
+		t.Fatalf("enabled profile %q should be selectable, got (%q,%v)", key, got, ok)
+	}
+	SetWorkerProfileValidator(func(k string) bool { return false })
+	if _, ok := acceptWorkerProfile(key); ok {
+		t.Fatalf("disabled profile %q must not be selectable", key)
 	}
 }
 

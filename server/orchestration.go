@@ -646,6 +646,7 @@ func (s *Server) seedOrchestrationTools() {
 	s.refreshRecordFactContract()      // record_fact publishes the current contract texts (one-time per flag)
 	s.seedTaskScopeDescription()       // add_task_scope: "coverage scope, not enforced" replaces the authorization-boundary text
 	s.seedListLLMProfilesDescription() // list_llm_profiles: report the global engine default even when saved profiles are empty
+	s.seedWorkerProfiles()             // seed built-in specialist worker profiles (web_recon) DISABLED, mirroring the base worker's tool bindings (one-time)
 	// Note: pentest's default tool bindings need no migration — BuiltinToolSeeds already seeds
 	// list_assets/insert_assets/report_finding/list_findings/list_companies together with
 	// pentest at fresh initialization (no old DBs exist in this project, so no migration).
@@ -1238,4 +1239,46 @@ func (s *Server) seedAutoGoalConstraintBindings() {
 		}
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
+}
+
+// seedWorkerProfiles seeds the built-in specialist worker profiles (currently
+// web_recon) ONCE. Each is created as a DISABLED, role='worker' agent with its
+// recon-focused prompt, and is bound to exactly the base worker's current tool
+// set — domain, traffic and shell CLI declarations alike — because ToolResolve
+// filters tools by agent key, so a specialist with no bindings would keep only
+// the SDK tools. The profiles stay disabled until an operator enables one, so
+// this is inert on a default deployment. Runs after the worker's own binding
+// migrations so the mirrored set is complete. A key already taken (operator-
+// created) is left untouched.
+func (s *Server) seedWorkerProfiles() {
+	const flag = "worker_profiles_seed_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
+		return
+	}
+	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // attempt only once regardless of outcome
+
+	workerToolKeys, err := s.m.pg.ToolKeysForAgent("worker")
+	if err != nil {
+		log.Printf("[worker-profile] could not read base worker tool bindings: %v", err)
+		return
+	}
+	for _, p := range agent.BuiltinWorkerProfiles() {
+		if exist, _ := s.m.pg.GetAgentByKey(p.Key); exist != nil {
+			continue // key already taken (user created it) — do not overwrite
+		}
+		a, err := s.m.pg.CreateWorkerProfile(p.Key, p.Name, p.Desc, p.RunSeconds)
+		if err != nil {
+			log.Printf("[worker-profile] create %s failed: %v", p.Key, err)
+			continue
+		}
+		if p.Prompt != "" {
+			if err := s.m.pg.SeedPromptIfEmpty(a.ID, p.Prompt); err != nil {
+				log.Printf("[worker-profile] seed prompt %s failed: %v", p.Key, err)
+			}
+		}
+		if err := s.m.pg.AddAgentToToolBinding(p.Key, workerToolKeys); err != nil {
+			log.Printf("[worker-profile] bind tools %s failed: %v", p.Key, err)
+		}
+		log.Printf("[worker-profile] seeded specialist worker %q (disabled; enable it to let the planner route intents to it)", p.Key)
+	}
 }

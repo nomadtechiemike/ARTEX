@@ -54,6 +54,28 @@ func (d *DB) AddAgentToToolBinding(agentKey string, keys []string) error {
 	return nil
 }
 
+// ToolKeysForAgent returns the keys of every tool row currently bound to
+// agentKey (its key present in the row's `agents` JSONB array), in key order.
+// Used to mirror one agent's full tool binding set onto another — e.g. giving a
+// specialist worker profile exactly the base worker's domain/traffic/shell
+// tools, so ToolResolve (which filters by agent key) does not strip them.
+func (d *DB) ToolKeysForAgent(agentKey string) ([]string, error) {
+	rows, err := d.Query(`SELECT key FROM tools WHERE agents ? $1 ORDER BY key`, agentKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	return keys, rows.Err()
+}
+
 // RemoveAgentFromToolBindings strips an agent key from every tool's `agents`
 // JSONB array — called when a custom agent is deleted so no tool keeps a dangling
 // binding. Uses jsonb `-` (remove array element) guarded by `?` (membership).

@@ -299,6 +299,16 @@ func seedPrompts(pg *db.DB) {
 func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 	agent.SetFindingTrafficBindingEnabled(func() bool { return pg.GetBool(settingAgentTrafficBinding, false) })
 	agent.SetTrafficCaptureEnabled(func() bool { return pg.GetBool(settingTrafficCapture, false) })
+	// A worker-profile key is selectable only when it names an enabled agents row
+	// with role='worker'. workerProfileKey already rejects the base "worker" key
+	// before consulting this, so a specialist profile resolves only when such a row
+	// exists; on a default deployment (no specialist worker agents) every intent
+	// still resolves to the base worker. GetAgentByKey is the same per-key lookup
+	// the tool-augment path already performs, so this adds no new query shape.
+	agent.SetWorkerProfileValidator(func(key string) bool {
+		a, err := pg.GetAgentByKey(key)
+		return err == nil && a != nil && a.Enabled && a.Role == "worker"
+	})
 	// Seed the built-in domain tools (first-insert only; DO NOTHING preserves edits).
 	// No startup prune: rows we didn't seed are left alone so future user-defined
 	// custom tools (system=false, added via the UI) survive restarts.

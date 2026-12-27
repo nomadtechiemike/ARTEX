@@ -45,11 +45,86 @@ type workerProfilePayload struct {
 	Profile string `json:"profile"`
 }
 
+// WorkerProfileSeed describes a built-in specialist worker profile the server
+// seeds as a DISABLED-by-default, role='worker' agent (agent row + prompt +
+// base-worker tool bindings). It is strictly opt-in: a default deployment's
+// behaviour is unchanged until an operator enables the row, at which point the
+// planner may route an intent to it via the intent's "profile" selector.
+type WorkerProfileSeed struct {
+	Key        string // agent key; must satisfy agentKeyRe
+	Name       string // display name
+	Desc       string // agent description (shown in the UI)
+	RunSeconds int    // per-run wall-clock budget; 0 => server default
+	Prompt     string // system-prompt body seeded for the profile (SeedPromptIfEmpty)
+}
+
+// BuiltinWorkerProfiles returns the specialist worker profiles shipped with the
+// platform. They are seeded DISABLED, so they are inert until an operator turns
+// one on. The prompt is the base worker body plus a specialization section, so
+// every worker invariant (single-intent mandate, scope discipline, evidence-
+// bound findings) is preserved and only the operating focus is added.
+func BuiltinWorkerProfiles() []WorkerProfileSeed {
+	return []WorkerProfileSeed{
+		{
+			Key:        "web_recon",
+			Name:       "Web Recon",
+			Desc:       "Specialist worker profile for web reconnaissance and attack-surface mapping (nmap / ffuf / bbot + the browser), using only tools present in the worker image. Disabled by default; enable it to let the planner route recon intents to it via an intent profile.",
+			RunSeconds: 1800,
+			Prompt:     webReconDefaultTmpl,
+		},
+	}
+}
+
+// webReconDefaultTmpl specializes the base worker prompt for web reconnaissance.
+// It is the base worker body verbatim (preserving every worker invariant) plus a
+// recon-focused operating section, used only when the web_recon profile is
+// enabled and an intent selects it.
+const webReconDefaultTmpl = workerDefaultTmpl + `
+
+## Profile: web reconnaissance specialist
+
+You are running under the **web_recon** profile. Your edge is breadth-first
+mapping of the web attack surface, not deep exploitation: surface the structure
+and the leads, write them back as assets/facts, and let exploitation intents
+follow.
+
+- **Prefer the image's recon tooling**: nmap (service/port discovery), ffuf
+  (content and parameter discovery), bbot (subdomain / OSINT / web enumeration),
+  and the browser for rendered reconnaissance. These are the tools present in
+  your sandbox; do not assume exploitation frameworks are installed.
+- **Map, then hand off.** Enumerate hosts, ports, virtual hosts, directories,
+  endpoints, parameters, technologies and auth surfaces, and record each as an
+  asset or fact so the planner can spawn focused exploitation intents. You are
+  not expected to exploit what you find.
+- **Stay in scope and low-noise.** Honour the scope/deny gates exactly and pace
+  scans so discovery does not degrade the target. A finding still requires its
+  evidence, the same as any worker.
+`
+
+// acceptWorkerProfile reports whether raw names a selectable non-base worker
+// profile and, when it does, returns the trimmed key. The rules are: non-empty,
+// well-formed (agentKeyRe), not the base worker, and accepted by the installed
+// validator. It is shared by the planner's add_intent write path (which
+// validates the key before storing it on an intent) and the worker's read path
+// (workerProfileKey), so both agree on exactly which profiles are selectable.
+func acceptWorkerProfile(raw string) (string, bool) {
+	key := strings.TrimSpace(raw)
+	if key == "" || key == workerBaseProfile || !agentKeyRe.MatchString(key) {
+		return "", false
+	}
+	if vp := workerProfileValidator.Load(); vp != nil {
+		if fn := *vp; fn != nil && fn(key) {
+			return key, true
+		}
+	}
+	return "", false
+}
+
 // workerProfileKey resolves the specialist worker profile for an intent. It
 // reads an optional "profile" key from the intent payload and accepts it only
-// when the key is well-formed and passes the installed validator; otherwise it
-// returns workerBaseProfile. Resolution never fails an intent: an unknown or
-// rejected profile degrades to the generalist worker.
+// when acceptWorkerProfile does; otherwise it returns workerBaseProfile.
+// Resolution never fails an intent: an unknown or rejected profile degrades to
+// the generalist worker.
 func workerProfileKey(intent *db.Node) string {
 	if intent == nil || len(intent.Payload) == 0 {
 		return workerBaseProfile
@@ -58,14 +133,8 @@ func workerProfileKey(intent *db.Node) string {
 	if json.Unmarshal(intent.Payload, &p) != nil {
 		return workerBaseProfile
 	}
-	key := strings.TrimSpace(p.Profile)
-	if key == "" || key == workerBaseProfile || !agentKeyRe.MatchString(key) {
-		return workerBaseProfile
-	}
-	if vp := workerProfileValidator.Load(); vp != nil {
-		if fn := *vp; fn != nil && fn(key) {
-			return key
-		}
+	if key, ok := acceptWorkerProfile(p.Profile); ok {
+		return key
 	}
 	return workerBaseProfile
 }

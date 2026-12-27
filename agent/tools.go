@@ -1446,6 +1446,7 @@ type intentItem struct {
 	Gains        []json.RawMessage `json:"gains"`
 	Consumes     []json.RawMessage `json:"consumes"`
 	WaitForLease bool              `json:"wait_for_lease,omitempty"`
+	Profile      string            `json:"profile,omitempty"`
 }
 
 // addOneIntent creates one intent node, links its upstream lineage, and returns the id.
@@ -1526,6 +1527,18 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if it.WaitForLease {
 		payload["wait_for_lease"] = true
 	}
+	// Optional specialist worker profile. Store it only when it names a selectable
+	// profile (an enabled role='worker' agent, per the installed validator); an
+	// unknown or malformed value is dropped with a shadow warning rather than
+	// failing the intent, so the worker runs under the base profile. On a default
+	// deployment no specialist profiles exist, so any value is simply dropped.
+	if strings.TrimSpace(it.Profile) != "" {
+		if key, ok := acceptWorkerProfile(it.Profile); ok {
+			payload["profile"] = key
+		} else {
+			payload["profile_shadow_warning"] = fmt.Sprintf("profile %q is not a selectable worker profile and was ignored; the intent runs under the base worker", strings.TrimSpace(it.Profile))
+		}
+	}
 	if capWarn != "" {
 		payload["capability_shadow_warning"] = capWarn
 	}
@@ -1569,6 +1582,7 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 			"gains":          map[string]any{"type": "array", "description": "capabilities this intent aims to acquire (capability ids or {verb,object} objects)", "items": map[string]any{}},
 			"consumes":       map[string]any{"type": "array", "description": "capabilities this intent depends on (capability ids or {verb,object} objects)", "items": map[string]any{}},
 			"wait_for_lease": map[string]any{"type": "boolean", "description": "set true when queuing a mutating intent intentionally onto a host with an active mutation lease so the worker calls wait_for_lease first"},
+			"profile":        str("optional specialist worker profile key (e.g. web_recon) to execute this intent under a tuned prompt/toolset/budget; omit for the general-purpose worker. An unknown profile is ignored (the intent runs under the base worker), so only set it when a matching specialist is configured."),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {

@@ -85,6 +85,23 @@ branch, reviewed, before the next starts.
   from the intent payload, threaded through tools/prompt/wrap-up, with a
   validator seam (`SetWorkerProfileValidator`) that is unwired by default so
   behavior is unchanged. Unit tests + full `agent` suite green.
-- [ ] **M2 next:** wire the validator from the server (enabled `role='worker'`
-  agents), have the planner set `profile` on intents, add the `web_recon`
-  profile. Start the M7 (Tauri) track in parallel.
+- [x] **M2 done** (branch `feat/worker-profiles`), in two default-neutral steps:
+  - **M2a — plumbing.** The server wires the validator (`wireTools` →
+    `SetWorkerProfileValidator`: a key is selectable only when it names an
+    *enabled* `role='worker'` agent). The planner's `add_intent` gained an
+    optional `profile` field, validated by the shared `acceptWorkerProfile`;
+    an unknown/malformed value is dropped with a `profile_shadow_warning`
+    rather than failing the intent. With no specialist agents in the DB every
+    intent still resolves to the base worker.
+  - **M2b — `web_recon` profile.** Seeded once by `seedWorkerProfiles`
+    (server) as a **disabled**, `role='worker'` agent with a recon-focused
+    prompt (base worker body + specialization, so all worker invariants hold)
+    and bound to exactly the base worker's current tool set (via
+    `ToolKeysForAgent("worker")`, so domain/traffic/shell declarations are all
+    mirrored — `ToolResolve` filters by agent key and would otherwise strip
+    them). It stays inert until an operator enables the row. Unit-tested;
+    end-to-end routing against Juice Shop to be validated on a dev stack.
+- [ ] **M2 live validation:** on a dev stack, enable `web_recon`, confirm the
+  planner can route a recon intent to it and the worker resolves the profile
+  (prompt + mirrored tools + 1800s budget).
+- [ ] **M7 (Tauri) track:** not yet started; can run in parallel.
