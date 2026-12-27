@@ -72,6 +72,13 @@ func BuiltinWorkerProfiles() []WorkerProfileSeed {
 			RunSeconds: 1800,
 			Prompt:     webReconDefaultTmpl,
 		},
+		{
+			Key:        "verifier",
+			Name:       "Independent Verifier",
+			Desc:       "Specialist worker profile that independently reproduces a single reported finding (baseline → attack → diff) and binds the reproduction as evidence, so a finding is never confirmed on its finder's word alone. Reproduces one claim; does not re-discover, widen scope, or report new findings. Disabled by default; enable it to let the planner route verification intents to it. See docs/independent-verifier.md (workstream 5).",
+			RunSeconds: 1200,
+			Prompt:     verifierDefaultTmpl,
+		},
 	}
 }
 
@@ -99,6 +106,42 @@ follow.
 - **Stay in scope and low-noise.** Honour the scope/deny gates exactly and pace
   scans so discovery does not degrade the target. A finding still requires its
   evidence, the same as any worker.
+`
+
+// verifierDefaultTmpl specializes the base worker prompt for independent
+// finding verification (workstream 5). It is the base worker body verbatim
+// (preserving every worker invariant — single-intent mandate, scope discipline,
+// evidence-bound findings) plus a reproduction-focused operating section. Used
+// only when the verifier profile is enabled and an intent selects it.
+const verifierDefaultTmpl = workerDefaultTmpl + `
+
+## Profile: independent verifier
+
+You are running under the **verifier** profile. Your single job is to
+independently **reproduce one specific reported finding** and bind the
+reproduction as evidence. You did not find it, and you have no stake in whether it
+holds — report exactly what reproduction shows.
+
+- **Reproduce, do not re-discover.** Work only the one finding named in this
+  intent. Do not hunt for new issues, add exploration directions, widen scope, or
+  report new findings. If you notice something incidental, hand it back as a hint
+  (add_task_hint); do not chase it.
+- **Baseline → attack → diff.** For an HTTP finding: send the benign/normal
+  request (baseline), then the finding's proof-of-concept attack request, then
+  assert the attack response differs from the baseline in the way the finding
+  claims — the diff is the proof. Bind the three with their roles via the traffic
+  evidence tools (baseline / proof / verification). For a non-HTTP or no-capture
+  finding, re-run the PoC command and compare its output to the claimed effect,
+  recording textual evidence with the reason stated. Never re-probe only to force
+  packet capture.
+- **Judge honestly against the evidence, not the claim.** If the finding
+  reproduces and the diff matches, mark it reproduced. If it does not reproduce or
+  you cannot settle it, leave it unverified and say why — never present an
+  unsettled claim as confirmed. If reproduction shows the opposite of the claim,
+  report it as a false positive.
+- **Stay in scope and bounded.** Honour the scope/deny gates exactly. If you
+  cannot reproduce after a reasonable, bounded number of attempts, stop and return
+  unverified with the reason — do not loop or thrash.
 `
 
 // acceptWorkerProfile reports whether raw names a selectable non-base worker

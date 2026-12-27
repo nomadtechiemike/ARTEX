@@ -1,0 +1,128 @@
+# Independent verifier stage — workstream 5 spec
+
+**Principle restated:** a finding is not proven by its own finder. Before a
+vulnerability is presented as `confirmed`, an actor *other than the worker that
+found it* must independently reproduce it, and the reproduction must be bound to
+evidence. Anything that cannot be reproduced is marked for review, never dressed
+up as confirmed.
+
+This is the direct answer to the "Premature No's / brittle guardrails" critique
+and the highest-leverage borrow from the competitive sweep (CyberStrike, Xalgorix,
+RedAmon, PentAGI — see [the borrow table](platform-build-plan.md)).
+
+## Why this is mostly config, not a rewrite
+
+ARTEX already has the parts; WS5 wires them into an *independent* gate. What
+exists today:
+
+- **Finding statuses already in use:** `suspected`, `unverified`, `reproduced`,
+  `confirmed`, `verified`, `false_positive`, `dismissed` (grep of `db/ server/
+  agent/`). The vocabulary for a verification lifecycle is already there.
+- **An evidence-binding report agent** already runs *after* `report_finding`:
+  it binds traffic to a finding with roles **baseline / proof / verification /
+  supporting** via `bind_finding_traffic` (`agent/finding_workflow.go`). That is
+  already the shape of a baseline→attack→diff proof.
+- **The moat gate already exists:** an `unverified` finding "stays unverified and
+  cannot prove a goal" (`findingBindingOffReportFindingNote`). Goal-closure is
+  already conditioned on verification state.
+- **A finding-status approval rule is already seeded** (`seedFindingStatusApproval
+  Rule`, `db/db.go`) — status transitions are already a governed surface.
+
+So the gap is narrow and specific:
+1. The reproduction is run by the **finder itself** today (or the report agent on
+   its behalf). WS5 makes it an **independent actor** with no stake in the result.
+2. There is no hard rule that **`confirmed` requires an independent reproduction**;
+   WS5 adds that gate.
+3. The baseline→attack→diff method is implicit in the traffic roles; WS5 makes it
+   the **explicit reproduction protocol**.
+
+## Design
+
+### The verifier actor
+
+A `role='worker'` specialist **verifier profile** (reuses the WS1 worker-profile
+machinery — same seam as `web_recon`). It is dispatched by the planner like any
+intent, but with two invariants the ordinary worker lacks:
+
+- **Independence:** the verifier intent for finding *F* must not be routed to the
+  same worker instance/agent that produced *F*. Enforced where the profile is
+  resolved — a verifier intent carries the origin finder id and refuses to run if
+  it matches the executing agent.
+- **Read-to-reproduce, not re-discover:** the verifier's job is to reproduce one
+  specific claim, not to go hunting. Its prompt and budget are scoped to that one
+  finding; it may not add intents, widen scope, or report *new* findings (it hands
+  anything incidental back as a hint, per existing `add_task_hint` flow).
+
+### The reproduction protocol (CyberStrike 3-gate, mapped to existing roles)
+
+For an HTTP finding the verifier runs three bound requests and records each with
+the role it already has in `bind_finding_traffic`:
+
+1. **baseline** — the benign/normal request (role `baseline`).
+2. **attack** — the exploit request from the finding's PoC (role `proof`).
+3. **diff** — assert the attack response differs from baseline in the way the
+   finding claims (role `verification`). The *diff itself* is the proof.
+
+For non-HTTP / no-capture findings (TCP, command-only), the verifier re-runs the
+PoC command and compares output to the claimed effect, binding textual evidence
+with the reason stated — mirroring the report agent's existing TCP fallback. No
+re-probing to force packet capture.
+
+### Outcomes → status
+
+| Verifier result | New finding status | Can prove a goal? |
+|---|---|---|
+| Reproduced, diff matches the claim | `reproduced` → eligible for `confirmed` | yes |
+| Ran but inconclusive / can't settle | `unverified` (held for review) | no |
+| Reproduced the *opposite* (claim fails) | `false_positive` | no |
+
+**Gate:** a finding may not reach `confirmed`/`verified` on the finder's word
+alone — it needs a `reproduced` result from an independent verifier run (added as
+a condition in the existing finding-status approval rule, so the governance
+surface is reused, not duplicated).
+
+### Borrows folded in
+
+- **CyberStrike** — the baseline→attack→diff gates (the reproduction protocol).
+- **Xalgorix** — the separate-actor architecture ("inconclusive flagged for
+  review, never presented as confirmed" = the `unverified` outcome above).
+- **RedAmon** — triage evidence-check: every claim the verifier makes is checked
+  against the evidence it was given, not the model's assertion.
+- **PentAGI (execution-monitor / Reflector)** — if the verifier loops or fails to
+  reproduce after a bounded number of attempts, it stops and returns `unverified`
+  with the reason, rather than thrashing or quitting silently. This is also the
+  mechanism that keeps a *weak local model* honest — the gate catches its false
+  positives.
+
+## Why it matters more with local models
+
+A 7–8B local worker produces more false positives and more premature "no"s. The
+independent verifier is what makes a cheaper/local worker tier *trustworthy*: the
+finder can be fast and fallible because nothing it reports is `confirmed` until an
+independent pass reproduces it against bound evidence. WS5 and the local-model
+tiers reinforce each other.
+
+## Increments (each default-neutral, mergeable)
+
+1. **V1 — verifier profile (plumbing).** Seed a disabled `role='worker'`
+   verifier profile (like `web_recon`); add the independence check at profile
+   resolution. No behavior change until enabled. Unit-tested.
+2. **V2 — reproduction protocol.** The verifier prompt + the baseline/attack/diff
+   binding flow over existing `bind_finding_traffic` roles. Validated against
+   Juice Shop (a known-true SQLi/XSS reproduces; a fabricated claim comes back
+   `unverified`/`false_positive`).
+3. **V3 — the confirm gate.** Extend the finding-status approval rule so
+   `confirmed` requires an independent `reproduced`. Off by default behind config
+   so existing single-actor flows are unchanged until an operator turns it on.
+4. **V4 — attempt bound / Reflector.** Cap verifier attempts; return `unverified`
+   with reason on exhaustion.
+
+## Open questions
+
+- Does the planner dispatch the verifier automatically on every new finding, or
+  only for findings that would close a goal? (Lean: auto for goal-closing
+  findings, operator-configurable for all.)
+- Where exactly does the independence check live — profile resolution
+  (`SetWorkerProfileValidator` path) or intent dispatch? (Lean: dispatch, so the
+  origin-finder id travels with the intent.)
+- Reuse the `web_recon` seeding pattern verbatim for the verifier profile seed.

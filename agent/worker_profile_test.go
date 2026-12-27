@@ -158,6 +158,44 @@ func TestBuiltinWorkerProfiles(t *testing.T) {
 	}
 }
 
+// TestBuiltinWorkerProfilesCatalog pins the shipped specialist catalog so a
+// built-in profile cannot be dropped unnoticed. web_recon (WS1/M2) and verifier
+// (WS5/V1) are both expected, each disabled-by-default (the server seeds them as
+// disabled role='worker' rows). The verifier prompt must carry its reproduction
+// contract (baseline/attack/diff, reproduce-not-rediscover) on top of the base
+// worker invariants.
+func TestBuiltinWorkerProfilesCatalog(t *testing.T) {
+	want := map[string]bool{"web_recon": false, "verifier": false}
+	for _, p := range BuiltinWorkerProfiles() {
+		if _, ok := want[p.Key]; ok {
+			want[p.Key] = true
+		}
+	}
+	for key, found := range want {
+		if !found {
+			t.Fatalf("expected built-in worker profile %q in the catalog", key)
+		}
+	}
+
+	// The verifier profile's specialization must state its reproduction contract,
+	// so it stays an independent re-tester rather than a second generalist worker.
+	var verifier *WorkerProfileSeed
+	for i := range BuiltinWorkerProfiles() {
+		if p := BuiltinWorkerProfiles()[i]; p.Key == "verifier" {
+			verifier = &p
+			break
+		}
+	}
+	if verifier == nil {
+		t.Fatal("verifier profile not found")
+	}
+	for _, must := range []string{"reproduce", "baseline", "unverified"} {
+		if !strings.Contains(strings.ToLower(verifier.Prompt), must) {
+			t.Fatalf("verifier prompt should mention %q (its reproduction contract)", must)
+		}
+	}
+}
+
 // TestWorkerProfileValidatorNilResets confirms passing nil disables selection.
 func TestWorkerProfileValidatorNilResets(t *testing.T) {
 	SetWorkerProfileValidator(func(k string) bool { return true })

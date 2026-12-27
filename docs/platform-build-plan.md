@@ -36,7 +36,7 @@ kill-chain methodology, AD/C2 reach) and a native desktop experience.
 | 2 | **Planner playbooks + workflow templates** (kill-chain sequencing) | _to spec_ | — |
 | 3 | **Interactive shell productionization** (governance gap, evidence, UI) | [interactive-shell.md](interactive-shell.md) | 4 |
 | 4 | **Arsenal expansion** (AD/C2/interactsh + on-demand specialist containers) | _to spec_ | — |
-| 5 | **Independent verifier stage** (a finding isn't proven by its own finder) | _to spec_ | — |
+| 5 | **Independent verifier stage** (a finding isn't proven by its own finder) | [independent-verifier.md](independent-verifier.md) | — |
 | 6 | **Tauri desktop** (thin client over the existing panel) | [desktop-tauri.md](desktop-tauri.md) | — |
 | 7 | **Validation lab** (Juice Shop ✓, DVWA, Metasploitable, isolated target VM) | _to spec_ | all |
 | 8 | **Egress privacy gateway** (scrub IPs/secrets before any external LLM sees them) | _to spec_ | — |
@@ -96,6 +96,46 @@ minor reference ideas but we already have the dual-graph.
 
 Flag: upstream `Autumn-27/artex` returned 404 to the reader — may be gone or
 renamed; revisit before leaning on it for provenance.
+
+## Local-model hardware tiers
+
+**Key framing: only the planner's model is VRAM-hungry. The rest of KORTEX needs
+no GPU.** The platform — Go engine, Postgres, the dual-graph, and the Docker
+worker containers running the actual tools (nmap, nuclei, sqlmap, ffuf) — is
+CPU/network-bound and runs fine GPU-less (comfortable at ~16–32GB system RAM, a
+decent multi-core CPU). A GPU only decides **which LLM roles run locally vs.
+hosted**. The three roles differ sharply: the **planner** is heavy (capable model,
+much VRAM), while **workers** and the **WS5 verifier** are light (a 7–8B is fine).
+
+Models plug in with no code change: run Ollama/vLLM and add an LLM profile with
+`base_url = http://localhost:11434/v1` (OpenAI format). Mix roles — e.g. a hosted
+planner + local workers — by giving each role its own profile.
+
+| VRAM | Worker model | Planner viability | Practical role for KORTEX |
+|---|---|---|---|
+| **None (CPU)** | — (hosted) | — (hosted) | Platform runs fully; all inference hosted. The current homelab-server case. |
+| **8GB** | 7–8B (Q4) | No | Dev/test the local-model plumbing + run **local workers**; planner hosted. |
+| **16GB** | 7–14B (Q4) | Marginal (14B, simple targets) | Solid local workers + light/experimental planner; serious planner hosted. |
+| **24GB** | 14–32B (quantized) | Weak–moderate | Local workers + a usable planner on straightforward web targets. |
+| **48GB+** (or 2×24GB) | 70B | Yes | **Fully local / air-gapped** — a capable 70B planner. The differentiator tier. |
+
+Model picks by size: **Qwen2.5 7B/14B Instruct** (best tool-call/JSON reliability
+per GB), **Llama 3.1 8B**, **Qwen2.5-Coder 7B** (code-aware/CodeFix tasks). Context
+is the real squeeze on small cards, which is exactly what the PentAGI **ChainAST
+summarization** borrow is for; small-model false positives are what the **WS5
+verifier** catches. The borrows and cheap hardware reinforce each other.
+
+Design rule: keep the model layer **role-pluggable and model-agnostic** so the
+same build runs CPU-hosted, mixed, or fully local by config — the air-gapped story
+becomes a config flip, not a retrofit.
+
+**Current rig (dev box, Dec 2026):** 8GB GPU running Ollama at
+`http://localhost:11434/v1`. Measured (full GPU): **Qwen2.5 7B ≈ 98 tok/s @ 8192
+ctx** (the worker pick — plain Instruct, not Coder), **Qwen3 8B ≈ 60 tok/s @ 8192**
+(spills ~9% to CPU; backup reasoner). A game is often running and competes for
+VRAM, so speeds drop then. Planner stays hosted. A second-hand **16GB card** is
+being sourced, which would move the box to the 16GB tier (local 14B, bigger worker
+context). See [[artex-dev-environment]] for the full setup.
 
 ## Milestones
 

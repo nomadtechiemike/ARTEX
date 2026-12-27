@@ -1241,17 +1241,18 @@ func (s *Server) seedAutoGoalConstraintBindings() {
 	_ = s.m.pg.SetSetting(flag, "true")
 }
 
-// seedWorkerProfiles seeds the built-in specialist worker profiles (currently
-// web_recon) ONCE. Each is created as a DISABLED, role='worker' agent with its
-// recon-focused prompt, and is bound to exactly the base worker's current tool
+// seedWorkerProfiles seeds the built-in specialist worker profiles (web_recon
+// and verifier) ONCE. Each is created as a DISABLED, role='worker' agent with its
+// specialized prompt, and is bound to exactly the base worker's current tool
 // set — domain, traffic and shell CLI declarations alike — because ToolResolve
 // filters tools by agent key, so a specialist with no bindings would keep only
 // the SDK tools. The profiles stay disabled until an operator enables one, so
 // this is inert on a default deployment. Runs after the worker's own binding
 // migrations so the mirrored set is complete. A key already taken (operator-
-// created) is left untouched.
+// created, or seeded by an earlier flag version) is left untouched, so bumping
+// the flag to add a new built-in profile is idempotent.
 func (s *Server) seedWorkerProfiles() {
-	const flag = "worker_profiles_seed_v1"
+	const flag = "worker_profiles_seed_v2"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "true" {
 		return
 	}
