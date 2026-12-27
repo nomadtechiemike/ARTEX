@@ -1,9 +1,13 @@
-# ARTEX Desktop
+# KORTEX Desktop
 
-A thin native desktop shell (Tauri v2) over the existing ARTEX web panel. It
-does **not** reimplement the panel: a small launcher collects a server URL
-(local or remote), reports whether Docker is present, then points the webview at
-the ARTEX server, which serves its own UI and handles its own sign-in.
+A thin native desktop shell (Tauri v2) over the existing ARTEX/KORTEX web panel.
+The surface is branded **KORTEX** (product name, window, launcher UI); the crate,
+the `com.artex.desktop` identifier, and the embedded engine stay ARTEX. It does
+**not** reimplement the panel: a small launcher collects a server URL (local or
+remote, defaulting to the dev port `:18787`), reports whether Docker is present,
+then points the webview at the server, which serves its own UI and sign-in. The
+launcher also includes a **live-command monitor** that streams planner/worker
+activity (read-only; the login token stays in webview memory, never on disk).
 
 This is milestone **M7 / B1** of the [platform build plan](../docs/platform-build-plan.md).
 See [docs/desktop-tauri.md](../docs/desktop-tauri.md) for the full spec and the
@@ -62,7 +66,7 @@ directly by Tauri.
 ## What B1 does
 
 - **Connect to local or remote ARTEX.** Enter a URL (default
-  `http://127.0.0.1:8787`; the dev stack is usually `:18787`). "Test" does a TCP
+  `http://127.0.0.1:18787` for the dev stack; a default install listens on `:8787`). "Test" does a TCP
   reachability probe; "Connect" navigates the window to the panel and remembers
   the server.
 - **Docker awareness.** Reports detected / installed-but-stopped / not-found.

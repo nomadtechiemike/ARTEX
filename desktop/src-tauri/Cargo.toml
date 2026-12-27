@@ -18,6 +18,11 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Small blocking HTTP client for the optional live-activity monitor. HTTP-only
+# (no TLS) by design: the monitor targets a local ARTEX dev stack over
+# 127.0.0.1, which keeps the dependency tree tiny and the build fast. Add the
+# "tls" feature later to point the monitor at a remote https panel.
+ureq = { version = "2", default-features = false, features = ["json"] }
 
 [profile.release]
 codegen-units = 1

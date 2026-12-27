@@ -39,6 +39,7 @@ kill-chain methodology, AD/C2 reach) and a native desktop experience.
 | 5 | **Independent verifier stage** (a finding isn't proven by its own finder) | _to spec_ | — |
 | 6 | **Tauri desktop** (thin client over the existing panel) | [desktop-tauri.md](desktop-tauri.md) | — |
 | 7 | **Validation lab** (Juice Shop ✓, DVWA, Metasploitable, isolated target VM) | _to spec_ | all |
+| 8 | **Egress privacy gateway** (scrub IPs/secrets before any external LLM sees them) | _to spec_ | — |
 
 ## Dependency logic
 
@@ -52,6 +53,49 @@ kill-chain methodology, AD/C2 reach) and a native desktop experience.
   Juice Shop already exists, so it validates from day one.
 - **5 and 6 are independent tracks** that can proceed in parallel when there is
   capacity.
+- **8 is independent and small.** The privacy gateway is a self-contained scrub
+  stage on the LLM egress path; it touches no planner/worker logic and can land
+  whenever. It matters most once remote/hosted models are in play.
+
+## Harvested borrows (competitive sweep, Dec 2026)
+
+A survey of rival autonomous-pentest projects. Each item below is a *clean-room*
+idea to reimplement against ARTEX abstractions — never a code copy — with the
+source's license recorded for the provenance review if we ever do lift a file.
+Only verified projects are listed; the pattern matters, not the vendor.
+
+| Source | License | What we take | Fits | Why it strengthens the moat |
+|---|---|---|---|---|
+| **CyberStrike** (`CyberStrikeus/CyberStrike`, 4.6k★) | AGPL-3.0-only | **3-gate finding confirmation: baseline → attack → response-diff** (+ "canary" auto-verify) | WS5 | A concrete algorithm for the verifier stage: capture baseline response, send attack, diff. Directly answers the "Premature No's" critique — a finding is confirmed by *reproduction*, not by one agent's say-so. Same copyleft family, so a file-level lift is legally possible (stays AGPL). |
+| **Xalgorix** (`xalgorix/xalgorix`, 1.8k★) | Apache-2.0 | **Separate verifier agent** ("exploit-verifies every finding; inconclusive ones flagged for review, never presented as confirmed") | WS5 | The architectural half of WS5: the finder never confirms its own finding. Apache-2.0 ⇒ clean-room-friendly like Decepticon. |
+| **Xalgorix** | Apache-2.0 | **Dual-account IDOR/BOLA profile** — replay each request as account A, account B, and signed-out, then diff the answers (`XALGORIX_TARGET_AUTH_B`) | WS1 | A concrete, high-value specialist worker profile with a clear evidence story (the diff *is* the proof). |
+| **Dark-Moon** (`ASCIT31/Dark-Moon`) | GPL-3.0 | **Egress privacy gateway** — tokenize sensitive values to deterministic placeholders (`IP_PRIVATE_001`, `HOST_INTERNAL_001`) before a prompt reaches the model | WS8 | Keeps real IPs/secrets off the wire to external LLMs — a genuine differentiator, aligned with treating target/operator data as private. GPLv3 is AGPLv3-compatible. |
+| **Dark-Moon** | GPL-3.0 | **AD + Kubernetes specialist agents** (NetExec/BloodHound/Impacket; kubectl/Kubescape/Kubeletctl), firing only when an artifact names that plane or the operator authorizes | WS1 + WS4 | Confirms the worker-profile + arsenal roadmap beyond web; the "fire only on authorization" gate matches our scope/deny posture. |
+| **CyberStrike / Xalgorix** | — | **CWE mapping + PoC-request fields** on the finding schema; **CVSS scoring** in reports | WS5 | Cheap, standards-aligned additions to the evidence-bound finding — makes confirmed findings portable and report-ready. |
+| **ScopeWeaver** (`cskwork/scopeweaver`, 1.3k★) — a **deep rename-fork of ARTEX** (same lineage) | AGPL-3.0 | **Approval-audit recording** ("who settled each decision") with CSV/JSON export; **external-agent adapter** (Claude Code/Codex via MCP); **fuzzy_domain** label-based scope matching | WS5 + arsenal | Same codebase as ours, so these are near-drop-in: the audit-export strengthens the approval authority; fuzzy_domain refines scope matching without loosening it. Diff against our tree before lifting. |
+| **PentAGI** (`vxcontrol/pentagi`, 37k★) | MIT + EULA (VXControl) | **ChainAST chain-summarization** (context-window mgmt); **execution monitor** (repeated-tool 20 / total-call 40 thresholds) + **Reflector** (after 3 failed attempts); **pgvector** semantic memory | context mgmt + WS5 | Clean-room borrow (MIT, not fork). ChainAST + pgvector make a small-context or hosted-model planner viable; the execution-monitor/Reflector is the *other* answer to "Premature No's" — it forces a rethink instead of looping or quitting. |
+| **RedAmon** (`samugit83/redamon`, 4.0k★, v8.0.7, Anthropic Cyber-Verification-approved) | MIT | **CodeFix remediation loop**: AI triage ranks findings → a CodeFix agent (11 code-aware tools) clones the repo, fixes the vuln, and **opens a GitHub PR**. Plus **triage evidence-check** (every quote from the triage model is checked against the evidence it was sent) and a **filtering Docker broker** in front of the host socket | new capability + WS5 + runner hardening | The CodeFix→PR loop is a *net-new capability* ARTEX lacks — closes finding→remediation; big scope, flag as a roadmap item. The triage evidence-check is our moat (evidence-bound) applied at the triage layer — direct WS5 fit. The socket-filtering broker hardens the Docker runner. MIT ⇒ clean-room. |
+| **RedAmon** | MIT | **Fireteam mode** — a root agent spawns parallel specialist sub-agents with a member cap and no recursion | WS1 + WS2 | Parallelism model for worker profiles: bounded fan-out of specialists under one planner, which fits our one-authority rule (cap + no recursion keeps the planner sole). |
+
+Cross-checked, lower priority: **NeuroSploit** (cross-model agreement — an
+alternative WS5 mechanism to the 3-gate), **Cairn** (findings-graph traversal —
+reference only; ARTEX already has the dual-graph), **CyberStrike MCP mode /
+Xalgorix MCP mode** (external-agent adapter — already on the list via
+ScopeWeaver/PentAGI), **hackingBuddyGPT** (privesc *benchmark* reference for a
+local-model story, not a feature).
+
+**HexStrike AI** (`0x4m4/hexstrike-ai`, MIT, 17k★/3.4k forks but only ~63
+commits) — recorded as a **positioning foil, not a borrow**. It is an MCP *server*
+that external agents drive over 150+ tools, with **none of our moat**: no scope
+enforcement, no evidence binding, no sandboxing, and by its own README no auth
+(`POST /api/command` runs arbitrary commands; README says "Consider implementing
+authentication for production"). It's the clearest example of breadth-without-a-
+moat — useful as a tool-coverage reference and a contrast in positioning, nothing
+to lift architecturally. Its CVEIntelligenceManager / VulnerabilityCorrelator are
+minor reference ideas but we already have the dual-graph.
+
+Flag: upstream `Autumn-27/artex` returned 404 to the reader — may be gone or
+renamed; revisit before leaning on it for provenance.
 
 ## Milestones
 
@@ -113,3 +157,22 @@ branch, reviewed, before the next starts.
   Tauri 2.13.1) — build the target dir on a native fs, see desktop README for the
   NTFS caveat. B2 (OS keychain + isolated panel window + auto-login) and B3
   (stack lifecycle + signed auto-update) are the next desktop phases.
+- [x] **Desktop surface rebranded to KORTEX** (branch `feat/worker-profiles`,
+  uncommitted): product name, window title, and the UI (title/h1/lead/URL label)
+  read **KORTEX**. Internals unchanged — crate name, `com.artex.desktop`
+  identifier, and the embedded engine stay ARTEX (surface-only rename).
+- [x] **Live-command monitor shipped** in the desktop app (uncommitted): three
+  read-only Rust commands (`artex_login`/`artex_tasks`/`artex_activity`, via
+  `ureq`) feed a UI console that streams planner/worker activity. Login token is
+  held in webview memory only, never written to disk. Default server URL now
+  `:18787` (dev) instead of `:8787`.
+- [x] **Competitive sweep recorded** (this doc's "Harvested borrows" table +
+  memory): CyberStrike, Xalgorix, Dark-Moon, ScopeWeaver, PentAGI verified and
+  mapped to workstreams. RedAmon (borrows: CodeFix→PR loop, Fireteam, triage
+  evidence-check) and HexStrike AI (positioning foil — breadth without a moat)
+  now verified and recorded too. Whole surfaced list is covered.
+- [x] **Deployment constraint locked:** the homelab server has **no GPU**, so
+  local-model inference is ruled out. KORTEX runs GPU-less (orchestration is
+  CPU/IO) and calls a **hosted model** via an LLM profile (`base_url` + `api_key`,
+  OpenAI format confirmed in code). This elevates WS8 (egress privacy gateway):
+  scrub real IPs/secrets before the prompt leaves the box for the hosted model.

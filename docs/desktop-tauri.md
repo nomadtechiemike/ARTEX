@@ -1,4 +1,10 @@
-# ARTEX desktop (Tauri) — workstream 6 spec
+# KORTEX desktop (Tauri) — workstream 6 spec
+
+> **Status note (Dec 2026):** shipped as M7/B1. The surface is branded **KORTEX**
+> (product name, window, launcher UI); internals stay ARTEX (`com.artex.desktop`
+> identifier, crate, embedded engine). Beyond the B1 launcher, a **live-command
+> monitor** has been added — read-only Rust commands stream planner/worker
+> activity into a console; the default server URL is the dev port `:18787`.
 
 A native desktop shell over the existing ARTEX panel, built with Tauri v2. The
 goal is a **thin client**: one window that connects to a local or remote ARTEX

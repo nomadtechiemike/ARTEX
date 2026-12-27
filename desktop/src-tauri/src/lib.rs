@@ -16,6 +16,9 @@ pub fn run() {
             commands::probe_server,
             commands::load_config,
             commands::save_config,
+            commands::artex_login,
+            commands::artex_tasks,
+            commands::artex_activity,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the ARTEX Desktop application");

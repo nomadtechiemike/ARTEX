@@ -188,3 +188,70 @@ pub fn save_config(app: AppHandle, config: AppConfig) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(&config).map_err(|e| format!("serialize config: {e}"))?;
     fs::write(&path, bytes).map_err(|e| format!("write config: {e}"))
 }
+
+// --- Live activity monitor -------------------------------------------------
+// Unlike the helpers above, these DO call the ARTEX API — on purpose, from
+// Rust, so the webview is not blocked by cross-origin (CORS) rules it would hit
+// if it fetched the API directly. All three are read-only except `artex_login`,
+// which trades a username/password for a short-lived session token that the
+// webview holds in memory only (it is never written to disk).
+
+fn api_base(url: &str) -> String {
+    url.trim().trim_end_matches('/').to_string()
+}
+
+/// Exchange panel credentials for a session token. The token is returned to the
+/// webview and never persisted here.
+#[tauri::command]
+pub fn artex_login(url: String, username: String, password: String) -> Result<String, String> {
+    let endpoint = format!("{}/api/auth/login", api_base(&url));
+    let resp = ureq::post(&endpoint)
+        .timeout(Duration::from_secs(10))
+        .send_json(serde_json::json!({ "username": username, "password": password }))
+        .map_err(|e| format!("login request failed: {e}"))?;
+    let v: serde_json::Value = resp
+        .into_json()
+        .map_err(|e| format!("could not read login response: {e}"))?;
+    v.get("token")
+        .and_then(|t| t.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| "login succeeded but no token was returned".to_string())
+}
+
+/// List tasks (id / name / status) so the monitor can offer a picker.
+#[tauri::command]
+pub fn artex_tasks(url: String, token: String) -> Result<serde_json::Value, String> {
+    let endpoint = format!("{}/api/tasks", api_base(&url));
+    ureq::get(&endpoint)
+        .timeout(Duration::from_secs(10))
+        .set("Authorization", &format!("Bearer {token}"))
+        .call()
+        .map_err(|e| format!("tasks request failed: {e}"))?
+        .into_json()
+        .map_err(|e| format!("could not read tasks response: {e}"))
+}
+
+/// Fetch the activity feed for one task incrementally. `since` is the cursor
+/// from the previous call (0 for the first poll); the response carries the next
+/// cursor plus any new items.
+#[tauri::command]
+pub fn artex_activity(
+    url: String,
+    token: String,
+    task: String,
+    since: i64,
+) -> Result<serde_json::Value, String> {
+    let endpoint = format!(
+        "{}/api/exploration/activity?task={}&since={}&limit=200",
+        api_base(&url),
+        task,
+        since
+    );
+    ureq::get(&endpoint)
+        .timeout(Duration::from_secs(10))
+        .set("Authorization", &format!("Bearer {token}"))
+        .call()
+        .map_err(|e| format!("activity request failed: {e}"))?
+        .into_json()
+        .map_err(|e| format!("could not read activity response: {e}"))
+}
