@@ -482,7 +482,16 @@ func cachePrefixEnabled() bool {
 //
 // Custom DB prompts that reference {{.Now}} remain volatile inside staticPart.
 func workerSystemParts(proxyAddr, caCert, dataDir, runDir string) (staticPart, dynamicHead string) {
-	body := renderSystem("worker", workerDefaultTmpl, WorkerVars{ProxyAddr: proxyAddr, DataDir: dataDir, Now: nowStr()})
+	return workerSystemPartsFor(workerBaseProfile, proxyAddr, caCert, dataDir, runDir)
+}
+
+// workerSystemPartsFor builds the worker system-prompt parts under a specific
+// worker profile key. The profile key selects the DB prompt override (falling
+// back to workerDefaultTmpl when the profile has no custom prompt). The
+// behaviour-neutral base-profile wrapper workerSystemParts is used by callers
+// that have no profile in hand (tests and workerSystem).
+func workerSystemPartsFor(profileKey, proxyAddr, caCert, dataDir, runDir string) (staticPart, dynamicHead string) {
+	body := renderSystem(profileKey, workerDefaultTmpl, WorkerVars{ProxyAddr: proxyAddr, DataDir: dataDir, Now: nowStr()})
 	// caCert is present only when the recording MITM is on, which is exactly when
 	// the traffic_* tools are registered — so it gates the traffic-tool note.
 	// Optional finding guidance is added for every role after tool resolution.
@@ -722,7 +731,13 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 			return RecordGateConstantFact(ts, intent.ID, gRec)
 		},
 	})
-	tools, def, cleanup := AugmentTools(WithToolQuery(ctx, nodeSummary(intent)), "worker", base)
+	// Resolve the specialist worker profile for this intent (optional "profile"
+	// in the intent payload; validated against enabled role='worker' agents).
+	// It defaults to the base worker, so an intent with no profile — every intent
+	// until profiles are configured — runs exactly as before. The profile key
+	// then drives the tool surface, system prompt, and wrap-up below.
+	profileKey := workerProfileKey(intent)
+	tools, def, cleanup := AugmentTools(WithToolQuery(ctx, nodeSummary(intent)), profileKey, base)
 	defer cleanup()
 
 	// The intent is the worker's [sole duty, an invariant across the whole run] → it
@@ -758,7 +773,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 			overview += brief
 		}
 	}
-	staticPart, dynamicTail := workerSystemParts(w.proxyAddr, w.proxyCACert, w.workDir, runDir)
+	staticPart, dynamicTail := workerSystemPartsFor(profileKey, w.proxyAddr, w.proxyCACert, w.workDir, runDir)
 	dynamicTail += frameLessonsBlock(w.lessonsBlock)
 	if w.wantConstraints() {
 		dynamicTail += constraintBlock(ts) // inject the operation constraints (if any) into the system prompt; the worker strictly obeys them during execution
@@ -808,9 +823,9 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		effBudget = seedCap
 	}
 	maxDur, clamped := clampMaxDuration(tc.DeadlineUnix, effBudget)
-	settle := wrapupSettlement("worker", []string{"Bash", "shell_open", "shell_send"})
+	settle := wrapupSettlement(profileKey, []string{"Bash", "shell_open", "shell_send"})
 	if tc.DeadlineUnix > 0 {
-		settle = wrapupSettlementForTask("worker", []string{"Bash", "shell_open", "shell_send"}, clamped)
+		settle = wrapupSettlementForTask(profileKey, []string{"Bash", "shell_open", "shell_send"}, clamped)
 	}
 	opts := agentcore.Options{
 		Provider:        w.prov,
