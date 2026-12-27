@@ -37,7 +37,7 @@ kill-chain methodology, AD/C2 reach) and a native desktop experience.
 | 3 | **Interactive shell productionization** (governance gap, evidence, UI) | [interactive-shell.md](interactive-shell.md) | 4 |
 | 4 | **Arsenal expansion** (AD/C2/interactsh + on-demand specialist containers) | _to spec_ | — |
 | 5 | **Independent verifier stage** (a finding isn't proven by its own finder) | _to spec_ | — |
-| 6 | **Tauri desktop** (thin client over the existing panel) | _to spec_ | — |
+| 6 | **Tauri desktop** (thin client over the existing panel) | [desktop-tauri.md](desktop-tauri.md) | — |
 | 7 | **Validation lab** (Juice Shop ✓, DVWA, Metasploitable, isolated target VM) | _to spec_ | all |
 
 ## Dependency logic
@@ -104,4 +104,12 @@ branch, reviewed, before the next starts.
 - [ ] **M2 live validation:** on a dev stack, enable `web_recon`, confirm the
   planner can route a recon intent to it and the worker resolves the profile
   (prompt + mirrored tools + 1800s budget).
-- [ ] **M7 (Tauri) track:** not yet started; can run in parallel.
+- [x] **M7 / B1 scaffolded** (branch `feat/worker-profiles`): a Tauri v2 thin
+  client in [`desktop/`](../desktop/) — a build-free static launcher (enter a
+  local/remote ARTEX URL, TCP reachability test, connect) plus a dependency-light
+  Rust backend (`detect_docker`, `probe_server`, config load/save). Spec in
+  [desktop-tauri.md](desktop-tauri.md). **Compiles and links clean on the dev box**
+  (webkit2gtk-4.1 installed; `cargo check` + `cargo build --release` both green,
+  Tauri 2.13.1) — build the target dir on a native fs, see desktop README for the
+  NTFS caveat. B2 (OS keychain + isolated panel window + auto-login) and B3
+  (stack lifecycle + signed auto-update) are the next desktop phases.

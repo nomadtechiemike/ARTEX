@@ -1,0 +1,12 @@
+# Rust / Cargo build output
+src-tauri/target/
+
+# Tauri-generated capability schemas (regenerated on build)
+src-tauri/gen/schemas/
+
+# Tauri bundle output
+src-tauri/target/release/bundle/
+
+# Editor / OS
+.DS_Store
+*.log

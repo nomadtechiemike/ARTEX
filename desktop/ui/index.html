@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ARTEX Desktop</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0e14;
+        --panel: #141a24;
+        --border: #263040;
+        --text: #e6ebf2;
+        --muted: #8a96a8;
+        --accent: #4c8dff;
+        --accent-press: #3b7bed;
+        --ok: #37d08a;
+        --warn: #f0b23a;
+        --err: #f06a5a;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        background: radial-gradient(1200px 600px at 50% -10%, #16202e 0%, var(--bg) 60%);
+        color: var(--text);
+        font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        display: flex; align-items: center; justify-content: center;
+        -webkit-user-select: none; user-select: none;
+      }
+      main { width: min(560px, 92vw); }
+      .brand { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+      .brand h1 { font-size: 26px; letter-spacing: 0.5px; margin: 0; }
+      .brand .tag { color: var(--muted); font-size: 13px; }
+      p.lead { color: var(--muted); margin: 0 0 22px; }
+      .card {
+        background: var(--panel); border: 1px solid var(--border);
+        border-radius: 14px; padding: 20px;
+      }
+      label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 6px; text-transform: uppercase; letter-spacing: 0.6px; }
+      .row { display: flex; gap: 10px; }
+      input[type="text"] {
+        flex: 1; background: #0e131b; border: 1px solid var(--border); color: var(--text);
+        border-radius: 10px; padding: 11px 13px; font-size: 15px; outline: none;
+        -webkit-user-select: text; user-select: text;
+      }
+      input[type="text"]:focus { border-color: var(--accent); }
+      button {
+        border: 1px solid var(--border); background: #1b2332; color: var(--text);
+        border-radius: 10px; padding: 11px 16px; font-size: 14px; cursor: pointer;
+      }
+      button:hover { border-color: #39465b; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #0a0e14; font-weight: 600; }
+      button.primary:hover { background: var(--accent-press); }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .status { margin-top: 14px; font-size: 13px; min-height: 20px; }
+      .status .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: middle; background: var(--muted); }
+      .status.ok .dot { background: var(--ok); }
+      .status.warn .dot { background: var(--warn); }
+      .status.err .dot { background: #f06a5a; }
+      .servers { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+      .chip {
+        font-size: 12px; padding: 6px 10px; border-radius: 999px; background: #0e131b;
+        border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+      }
+      .chip:hover { color: var(--text); border-color: #39465b; }
+      footer { margin-top: 18px; display: flex; justify-content: space-between; align-items: center; }
+      .docker { font-size: 12px; color: var(--muted); }
+      .docker .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); vertical-align: middle; }
+      .docker.ok .dot { background: var(--ok); }
+      .docker.warn .dot { background: var(--warn); }
+      .docker.err .dot { background: #f06a5a; }
+      .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <h1>ARTEX</h1>
+        <span class="tag">Desktop · thin client</span>
+      </div>
+      <p class="lead">Connect to a local or remote ARTEX server. The panel runs in this window and handles its own sign-in.</p>
+
+      <div class="card">
+        <label for="url">ARTEX server URL</label>
+        <div class="row">
+          <input id="url" type="text" spellcheck="false" placeholder="http://127.0.0.1:8787" />
+          <button id="test">Test</button>
+          <button id="connect" class="primary">Connect</button>
+        </div>
+        <div id="status" class="status"><span class="dot"></span><span id="status-text">Enter a server URL, or pick one below.</span></div>
+
+        <div id="servers" class="servers"></div>
+
+        <footer>
+          <span id="docker" class="docker"><span class="dot"></span><span id="docker-text">Checking for Docker…</span></span>
+          <span class="docker">v0.1.0</span>
+        </footer>
+      </div>
+      <p class="hint">Local dev stack is usually <code>http://127.0.0.1:18787</code>; a default install listens on <code>:8787</code>.</p>
+    </main>
+
+    <script>
+      const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+      const $ = (id) => document.getElementById(id);
+      const urlInput = $("url");
+      const statusEl = $("status");
+      const statusText = $("status-text");
+
+      function setStatus(kind, text) {
+        statusEl.className = "status" + (kind ? " " + kind : "");
+        statusText.textContent = text;
+      }
+
+      function normalizeUrl(raw) {
+        let u = (raw || "").trim();
+        if (!u) return "";
+        if (!/^https?:\/\//i.test(u)) u = "http://" + u;
+        return u.replace(/\/+$/, "");
+      }
+
+      async function refreshDocker() {
+        const el = $("docker"), txt = $("docker-text");
+        try {
+          const d = await invoke("detect_docker");
+          if (d.running) { el.className = "docker ok"; txt.textContent = "Docker " + (d.version || "") + " running"; }
+          else if (d.installed) { el.className = "docker warn"; txt.textContent = "Docker installed, engine not running"; }
+          else { el.className = "docker err"; txt.textContent = "Docker not detected"; }
+        } catch (e) {
+          el.className = "docker"; txt.textContent = "Docker status unknown";
+        }
+      }
+
+      function renderServers(servers, onPick) {
+        const box = $("servers");
+        box.innerHTML = "";
+        (servers || []).forEach((s) => {
+          const chip = document.createElement("span");
+          chip.className = "chip";
+          chip.textContent = s;
+          chip.onclick = () => onPick(s);
+          box.appendChild(chip);
+        });
+      }
+
+      let config = { last_url: "", servers: [] };
+
+      async function testConnection() {
+        const url = normalizeUrl(urlInput.value);
+        if (!url) { setStatus("err", "Please enter a server URL."); return false; }
+        setStatus("", "Testing " + url + " …");
+        try {
+          const r = await invoke("probe_server", { url });
+          setStatus(r.reachable ? "ok" : "err", r.detail);
+          return r.reachable;
+        } catch (e) {
+          setStatus("err", "Probe failed: " + e);
+          return false;
+        }
+      }
+
+      async function connect() {
+        const url = normalizeUrl(urlInput.value);
+        if (!url) { setStatus("err", "Please enter a server URL."); return; }
+        $("connect").disabled = true;
+        setStatus("", "Connecting to " + url + " …");
+        const reachable = await (async () => {
+          try { return (await invoke("probe_server", { url })).reachable; } catch { return false; }
+        })();
+        if (!reachable) {
+          setStatus("err", "Could not reach " + url + ". Check the server is running, then retry.");
+          $("connect").disabled = false;
+          return;
+        }
+        const servers = [url, ...config.servers.filter((s) => s !== url)].slice(0, 8);
+        try { await invoke("save_config", { config: { last_url: url, servers } }); } catch (e) { /* non-fatal */ }
+        // Navigate this window to the panel; it serves its own UI and login.
+        window.location.href = url;
+      }
+
+      $("test").onclick = testConnection;
+      $("connect").onclick = connect;
+      urlInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+
+      (async function init() {
+        refreshDocker();
+        try { config = (await invoke("load_config")) || config; } catch { /* defaults */ }
+        urlInput.value = config.last_url || "http://127.0.0.1:8787";
+        renderServers(config.servers, (s) => { urlInput.value = s; testConnection(); });
+        urlInput.focus();
+        urlInput.select();
+      })();
+    </script>
+  </body>
+</html>
