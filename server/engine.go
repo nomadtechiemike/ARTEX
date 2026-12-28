@@ -1534,11 +1534,24 @@ func (e *Engine) ws5ApplyConfirmGate(t *Task) {
 	}
 	for _, g := range states {
 		proven, reason := db.ConfirmGateDecision(g.Outcome)
-		if proven {
-			continue
-		}
 		if g.FindingID == 0 {
-			continue // no standalone findings row to hold (nothing was presented as confirmed)
+			continue // no standalone findings row to act on
+		}
+		if proven {
+			// Independently reproduced: promote the finding's triage to confirmed
+			// (status axis only; verification_status/S1 is left untouched).
+			note := "WS5 confirm gate: independently reproduced by a separate verifier with a negative control."
+			confirmed, err := e.m.pg.ConfirmFindingIndependently(context.Background(), g.FindingID, note)
+			if err != nil {
+				log.Printf("[ws5] task %s confirm-gate promote of finding %d failed: %v", t.ID, g.FindingID, err)
+				continue
+			}
+			if confirmed {
+				log.Printf("[ws5] task %s confirm gate confirmed independently-reproduced finding %d", t.ID, g.FindingID)
+				e.emitActivity(t, db.Activity{Worker: "planner", Kind: "note",
+					Summary: fmt.Sprintf("WS5 confirm gate: finding #%d confirmed — independently reproduced", g.FindingID)})
+			}
+			continue
 		}
 		note := fmt.Sprintf("WS5 confirm gate: held unverified — not independently reproduced (%s). A goal-closing finding is not confirmed on its finder's word alone; an independent verifier must reproduce it with a negative control.", reason)
 		held, err := e.m.pg.HoldFindingUnverified(g.FindingID, note)
@@ -1551,6 +1564,45 @@ func (e *Engine) ws5ApplyConfirmGate(t *Task) {
 			e.emitActivity(t, db.Activity{Worker: "planner", Kind: "note",
 				Summary: fmt.Sprintf("WS5 confirm gate: finding #%d held unverified — not independently reproduced (%s)", g.FindingID, reason)})
 		}
+	}
+}
+
+// ws5RecordVerifierExhaustion backfills an explicit 'inconclusive' verdict when a
+// verification intent settles without recording one (workstream 5, V4 — the
+// attempt bound). The verifier is turn- and time-bounded (verifierTurnCap plus
+// the run budget); a weak model can exhaust that bound before judging the finding.
+// Rather than let the confirm gate infer a negative from an absent row, the engine
+// writes a definite inconclusive with the terminal state as the reason. It resolves
+// the intent's origin finding (0 for any non-verifier intent → no-op) to the
+// standalone findings row, then calls the guarded, idempotent backfill. Fails open:
+// a resolution or write error is logged and the task completes unaffected.
+func (e *Engine) ws5RecordVerifierExhaustion(t *Task, intentID int64, state, stop string) {
+	origin, err := t.Store.OriginFindingOfIntent(intentID)
+	if err != nil {
+		log.Printf("[ws5] task %s intent #%d exhaustion-backfill origin lookup failed: %v", t.ID, intentID, err)
+		return
+	}
+	if origin == 0 {
+		return // not a verifier intent
+	}
+	findingID, err := e.m.pg.FindingIDByNodeID(origin)
+	if err != nil || findingID == 0 {
+		return // no standalone findings row to record against
+	}
+	reason := strings.TrimSpace(stop)
+	if reason == "" {
+		reason = "the verification run ended in state " + state
+	}
+	reason = fmt.Sprintf("verifier intent #%d ended %s: %s", intentID, state, reason)
+	wrote, err := e.m.pg.RecordVerifierExhaustion(context.Background(), findingID, reason)
+	if err != nil {
+		log.Printf("[ws5] task %s finding %d exhaustion-backfill failed: %v", t.ID, findingID, err)
+		return
+	}
+	if wrote {
+		log.Printf("[ws5] task %s finding %d: verifier ended without a verdict (%s) → recorded inconclusive", t.ID, findingID, state)
+		e.emitActivity(t, db.Activity{Worker: "verifier", Kind: "note",
+			Summary: fmt.Sprintf("WS5 V4: verifier intent #%d ended (%s) without a verdict for finding #%d → recorded inconclusive (attempt bound)", intentID, state, findingID)})
 	}
 }
 
@@ -1934,6 +1986,22 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		if err == nil && !open {
 			t.drainTriggers() // discard accumulated done/finding triggers to avoid unbounded growth in long goalless sessions
 			if active, err := t.Store.HasActiveIntent(); err == nil && !active {
+				// Workstream 5: the goalless completion path must verify before it
+				// settles, exactly like the planner's "all goals met" branch below.
+				// A task reaches done here when it has no open goals and the frontier
+				// has drained — which includes the auto-dispatch scenario (a met goal
+				// and a goal-closing finding injected directly, with no open goals left
+				// to trigger a planner round). Without this, such a task would bypass
+				// both the verifier auto-dispatch and the V3 confirm gate entirely.
+				// ws5HoldForVerification dispatches a verifier for any goal-closing
+				// finding that lacks one and holds completion while a reproduction is
+				// unsettled; ws5ApplyConfirmGate then promotes the independently
+				// reproduced findings and holds the rest unverified. Both are opt-in
+				// and fail open, so this is a pure no-op when the settings are off.
+				if e.ws5HoldForVerification(t) {
+					return // a verifier reproduction is pending; a later wake settles the task
+				}
+				e.ws5ApplyConfirmGate(t)
 				// Frontier drained and no running or paused intents → settle. The completion
 				// write rechecks the goals under lock, so a goal reopened after the
 				// HasOpenGoal read above (proof withdrawn) refuses the settle instead of
@@ -2818,8 +2886,15 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		if errors.Is(stateErr, db.ErrIntentClaimLost) {
 			return true // taken over: the intent is not finished, its new claimer reports the result
 		}
-	} else if state != "done" {
-		e.checkpointUnfinished(t, worker, name, intent.ID, stop)
+	} else {
+		// Workstream 5 V4 — the attempt bound. A verification intent that reached a
+		// terminal state without recording a verdict (ran out of turns/time, blocked,
+		// or stopped) must leave an explicit 'inconclusive' so the confirm gate sees a
+		// definite negative; a no-op for any other intent or when a verdict exists.
+		e.ws5RecordVerifierExhaustion(t, intent.ID, state, stop)
+		if state != "done" {
+			e.checkpointUnfinished(t, worker, name, intent.ID, stop)
+		}
 	}
 	log.Printf("[worker %s] task %s intent #%d finished: %s (wrote back %s)", name, t.ID, intent.ID, state, wrote)
 	e.touch(t.ID)

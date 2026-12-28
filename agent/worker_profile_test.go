@@ -255,3 +255,31 @@ func TestWorkerProfileValidatorNilResets(t *testing.T) {
 		t.Fatalf("nil validator should disable selection: got %q", got)
 	}
 }
+
+// TestVerifierTurnCap verifies the WS5 V4 attempt bound: a verification run is
+// clamped to the verifier ceiling, every other profile is left unchanged, and an
+// already-tighter budget is never loosened.
+func TestVerifierTurnCap(t *testing.T) {
+	cases := []struct {
+		name       string
+		profileKey string
+		base       int
+		want       int
+	}{
+		{"verifier unlimited is capped", verifierProfileKey, 0, ws5VerifierTurnCap},
+		{"verifier above ceiling is capped", verifierProfileKey, 200, ws5VerifierTurnCap},
+		{"verifier at ceiling unchanged", verifierProfileKey, ws5VerifierTurnCap, ws5VerifierTurnCap},
+		{"verifier below ceiling kept", verifierProfileKey, 5, 5},
+		{"verifier negative treated as unlimited", verifierProfileKey, -1, ws5VerifierTurnCap},
+		{"base worker unlimited untouched", workerBaseProfile, 0, 0},
+		{"base worker high untouched", workerBaseProfile, 200, 200},
+		{"other profile untouched", "ad", 200, 200},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := verifierTurnCap(c.profileKey, c.base); got != c.want {
+				t.Fatalf("verifierTurnCap(%q,%d)=%d, want %d", c.profileKey, c.base, got, c.want)
+			}
+		})
+	}
+}

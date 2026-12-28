@@ -218,6 +218,36 @@ func (s *Server) findingRetestTools() []actool.CoreTool {
 	}
 }
 
+// verifierVerdictTool is the WS5 verifier's dedicated verdict tool. It exists
+// because the shared record_finding_retest_result reads as "for the current
+// retest session", so a verifier worker (which is not in a retest conversation)
+// reasons it does not apply and records a plain fact instead — observed live, the
+// finding then never reaches the confirm gate. This tool is verifier-framed and
+// bound to the verifier profile only; its handler writes the same retest-channel
+// row (RecordVerifierReproduction), so it reuses the channel, not the framing.
+func (s *Server) verifierVerdictTool() actool.CoreTool {
+	return wrTool("record_reproduction_verdict",
+		"Record your independent reproduction verdict for the one finding this verification intent was given — THIS is how your verdict is saved. Recording a plain fact does not count and leaves the finding unconfirmed. verdict: `reproduced` when your baseline→attack→diff proves the claim (requires negative_control: the benign/baseline request or command and its observed output that distinguishes the vulnerability from a generic error or static response — the baseline you already ran), or `inconclusive` when it does not reproduce, you cannot settle it, or reproduction showed the opposite of the claim (a false positive — say so in the summary). You judge reproduction, never a fix. The server records the verdict against your intent's finding; no argument can redirect it. Call this once, as the final step of the run.",
+		objSchema(map[string]any{
+			"verdict":          map[string]any{"type": "string", "enum": []string{"reproduced", "inconclusive"}},
+			"summary":          strParam("summary of your reproduction conclusion"),
+			"evidence":         strParam("Markdown: the actual baseline/attack/diff steps, observations and the basis for the verdict; if unsettled, what you checked and the blocking reason"),
+			"negative_control": strParam("required for reproduced: the equivalent benign/baseline request or command and its observed output (max 4000 chars); omit only for inconclusive"),
+		}, "verdict", "summary", "evidence"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				Verdict         string `json:"verdict"`
+				Summary         string `json:"summary"`
+				Evidence        string `json:"evidence"`
+				NegativeControl string `json:"negative_control"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			return s.recordVerifierReproduction(ctx, a.Verdict, a.Summary, a.Evidence, a.NegativeControl), nil
+		})
+}
+
 // recordVerifierReproduction is the record path for a WS5 verifier worker, which
 // has no retest conversation: it resolves the finding under test from the
 // worker's run context — its intent's origin_finding (V1b/V2) — and records the
@@ -312,18 +342,31 @@ func (s *Server) seedFindingRetester() error {
 	return tx.Commit()
 }
 
-// bindVerifierRetestTool gives the WS5 verifier worker profile the
-// record_finding_retest_result tool so it can write its reproduction verdict into
-// the retest channel (the confirm-gate bridge). The base worker set does not
-// include it (it is retester-only), so it is added explicitly. One-shot behind
-// its own flag: a later operator unbinding is never resurrected on restart, the
-// same policy as the other built-in binding seeds.
-func (s *Server) bindVerifierRetestTool() error {
-	const flag = "ws5_verifier_retest_binding_v1"
+// seedVerifierVerdictTool installs the WS5 verifier's dedicated verdict tool
+// (record_reproduction_verdict) bound to the verifier profile only, so the
+// verifier worker can write its reproduction verdict into the retest channel
+// (the confirm-gate bridge). It also removes the verifier binding from the shared
+// record_finding_retest_result that an earlier build added: a live run showed the
+// verifier reasons that shared tool is "for retest sessions" and declines it, so
+// the dedicated, verifier-framed tool replaces it. One-shot behind its own flag,
+// the same policy as the other built-in binding seeds.
+func (s *Server) seedVerifierVerdictTool() error {
+	const flag = "ws5_verifier_verdict_tool_v1"
 	if v, _, _ := s.m.pg.GetSetting(flag); v == "done" {
 		return nil
 	}
-	if err := s.m.pg.AddAgentToToolBinding(ws5VerifierProfile, []string{"record_finding_retest_result"}); err != nil {
+	t := s.verifierVerdictTool()
+	schema, _ := json.Marshal(t.InputSchema())
+	bindings, _ := json.Marshal([]string{ws5VerifierProfile})
+	if err := s.m.pg.SeedTool(t.Name(), t.Description(), schema, bindings); err != nil {
+		return err
+	}
+	// Ensure the binding is present even if the tool row pre-existed (SeedTool is
+	// first-insert only), and drop the verifier from the shared retest tool.
+	if err := s.m.pg.AddAgentToToolBinding(ws5VerifierProfile, []string{t.Name()}); err != nil {
+		return err
+	}
+	if _, err := s.m.pg.Exec(`UPDATE tools SET agents = agents - $1 WHERE key='record_finding_retest_result'`, ws5VerifierProfile); err != nil {
 		return err
 	}
 	return s.m.pg.SetSetting(flag, "done")

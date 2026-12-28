@@ -48,6 +48,7 @@ func (s *Server) hostTools(ctx context.Context) ([]actool.CoreTool, map[string][
 		tools = append(tools, s.oobProbeTool())
 	}
 	tools = append(tools, s.findingRetestTools()...)
+	tools = append(tools, s.verifierVerdictTool()) // WS5 verifier's dedicated verdict tool (bound to the verifier profile)
 	tools = append(tools, s.platformTools()...) // platform operation tools (create/edit skills/tools/MCP, for Auto)
 	if agent.SandboxContextMissing(ctx) {
 		return tools, nil

@@ -15,6 +15,33 @@ import (
 // always the fallback.
 const workerBaseProfile = "worker"
 
+// verifierProfileKey is the built-in independent-verifier worker profile
+// (workstream 5). A run under this key reproduces one recorded finding and
+// records a verdict; it is a short, bounded replay, not open-ended offensive
+// work. verifierTurnCap enforces that bound.
+const verifierProfileKey = "verifier"
+
+// ws5VerifierTurnCap bounds the agent turns of a verification run (workstream 5,
+// V4 — attempt bound). A reproduction is baseline → attack → diff → record: a
+// handful of turns. Without a ceiling a weak model can thrash (a 7B worker was
+// observed looping ~95 turns on an unrelated tool), burning budget and never
+// recording a verdict. Modelled on PentAGI's maxLimitedAgentChainIterations (20),
+// with headroom for the fixed sequence plus a wrap-up round.
+const ws5VerifierTurnCap = 24
+
+// verifierTurnCap clamps base (the configured worker cap already clamped by the
+// intent budget; 0 = unlimited) to the verifier ceiling when the run is a
+// verification profile. Any other profile is returned unchanged.
+func verifierTurnCap(profileKey string, base int) int {
+	if profileKey != verifierProfileKey {
+		return base
+	}
+	if base <= 0 || base > ws5VerifierTurnCap {
+		return ws5VerifierTurnCap
+	}
+	return base
+}
+
 // agentKeyRe mirrors the agents.key CHECK constraint in db/schema.sql
 // (^[a-z][a-z0-9_]*$). A profile key that does not match is rejected before the
 // validator is consulted.
@@ -147,16 +174,18 @@ holds — report exactly what reproduction shows.
   you cannot settle it, leave it unverified and say why — never present an
   unsettled claim as confirmed. If reproduction shows the opposite of the claim,
   report it as a false positive.
-- **Record your verdict with record_finding_retest_result — this is the whole
-  point of the run.** After baseline → attack → diff, save exactly one conclusion:
-  verdict ` + "`reproduced`" + ` when the diff proves the claim, or ` + "`inconclusive`" + `
-  when it does not reproduce, you cannot settle it, or reproduction showed the
-  opposite (a false positive — say so in the summary). A ` + "`reproduced`" + ` verdict
-  REQUIRES a negative_control: the equivalent benign/baseline request and its
-  observed output, which distinguishes the vulnerability from a generic error or
-  static response (it is the baseline you already sent). No tool argument chooses
-  the finding — the server records your verdict against the one finding this intent
-  was given. Until you call it, your reproduction has decided nothing.
+- **Record your verdict with record_reproduction_verdict — this is the whole
+  point of the run, and it is your tool, not a "retest session" tool.** After
+  baseline → attack → diff, call it exactly once: verdict ` + "`reproduced`" + ` when the
+  diff proves the claim, or ` + "`inconclusive`" + ` when it does not reproduce, you cannot
+  settle it, or reproduction showed the opposite (a false positive — say so in the
+  summary). A ` + "`reproduced`" + ` verdict REQUIRES a negative_control: the equivalent
+  benign/baseline request and its observed output, which distinguishes the
+  vulnerability from a generic error or static response (it is the baseline you
+  already sent). No tool argument chooses the finding — the server records your
+  verdict against the one finding this intent was given. Recording a plain fact
+  does NOT count: until you call record_reproduction_verdict, your reproduction has
+  decided nothing and the finding stays unconfirmed.
 - **Stay in scope and bounded.** Honour the scope/deny gates exactly. If you
   cannot reproduce after a reasonable, bounded number of attempts, stop and record
   ` + "`inconclusive`" + ` with the reason — do not loop or thrash.

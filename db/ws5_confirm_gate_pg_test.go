@@ -1,6 +1,9 @@
 package db
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // PG-level proof of the confirm gate's state query and downgrade write. The pure
 // decision is proven in ws5_confirm_gate_test.go; here we prove the SQL feeds it
@@ -173,5 +176,53 @@ func TestHoldFindingUnverified(t *testing.T) {
 	}
 	if status != VerificationFalsePositive {
 		t.Errorf("false_positive finding changed to %q, want unchanged", status)
+	}
+}
+
+// ConfirmFindingIndependently promotes only a pending finding to confirmed,
+// records the note, leaves verification_status (S1) untouched, and never
+// overrides an operator disposition.
+func TestConfirmFindingIndependently(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		SkipPGUnavailable(t, err)
+	}
+	t.Cleanup(func() { d.Close() })
+	ctx := context.Background()
+
+	var pending, fp int64
+	if err := d.QueryRow(`INSERT INTO findings(severity, summary, worker, status, verification_status) VALUES('high','p','worker','pending','unverified') RETURNING id`).Scan(&pending); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cleanupExec(t, d, `DELETE FROM findings WHERE id=$1`, pending) })
+	if err := d.QueryRow(`INSERT INTO findings(severity, summary, worker, status) VALUES('high','fp','worker','false_positive') RETURNING id`).Scan(&fp); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cleanupExec(t, d, `DELETE FROM findings WHERE id=$1`, fp) })
+
+	ok, err := d.ConfirmFindingIndependently(ctx, pending, "independently reproduced")
+	if err != nil || !ok {
+		t.Fatalf("ConfirmFindingIndependently(pending) = (%v,%v), want (true,nil)", ok, err)
+	}
+	var status, vstatus, note string
+	if err := d.QueryRow(`SELECT status, verification_status, verification_note FROM findings WHERE id=$1`, pending).Scan(&status, &vstatus, &note); err != nil {
+		t.Fatal(err)
+	}
+	if status != FindingConfirmed || note != "independently reproduced" || vstatus != VerificationUnverified {
+		t.Errorf("after confirm: status=%q note=%q verification=%q, want confirmed / note set / verification untouched (unverified)", status, note, vstatus)
+	}
+	// Idempotent: not pending anymore.
+	if ok, err := d.ConfirmFindingIndependently(ctx, pending, "again"); err != nil || ok {
+		t.Errorf("second confirm = (%v,%v), want (false,nil)", ok, err)
+	}
+	// Never overrides an operator's false_positive.
+	if ok, err := d.ConfirmFindingIndependently(ctx, fp, "nope"); err != nil || ok {
+		t.Errorf("confirm(false_positive) = (%v,%v), want (false,nil)", ok, err)
+	}
+	if err := d.QueryRow(`SELECT status FROM findings WHERE id=$1`, fp).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != FindingFalsePositive {
+		t.Errorf("false_positive promoted to %q, want unchanged", status)
 	}
 }

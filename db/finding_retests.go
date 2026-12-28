@@ -288,6 +288,33 @@ func (d *DB) RecordVerifierReproduction(ctx context.Context, findingID int64, ve
 	return err
 }
 
+// RecordVerifierExhaustion backfills an explicit 'inconclusive' verdict for a
+// verification that ended without recording one (workstream 5, V4 — the attempt
+// bound). The engine calls it when a verifier intent reaches a terminal state
+// (exhausted turn/time budget, blocked, or stopped) and left no verdict: a
+// finding that was never reached is not "reproduced", and the confirm gate must
+// see a definite negative rather than infer one from an absent row. reason names
+// how the run ended, for the audit trail. The insert is guarded so it adds
+// nothing when the verifier already recorded any verdict (reproduced or
+// inconclusive) for this finding, making it safe to call unconditionally and
+// idempotent across reruns. Returns whether a row was written.
+func (d *DB) RecordVerifierExhaustion(ctx context.Context, findingID int64, reason string) (bool, error) {
+	summary := "Verifier run ended without recording a reproduction verdict"
+	evidence := strings.TrimSpace(reason)
+	if evidence == "" {
+		evidence = "the verification run reached a terminal state (attempt bound / exhaustion) before a verdict was recorded"
+	}
+	res, err := d.ExecContext(ctx, `INSERT INTO finding_retests(finding_id, conversation_id, status, verdict, notes, snapshot, summary, evidence, started_at, finished_at)
+	SELECT $1, NULL, 'completed', 'inconclusive', $2, '{}'::jsonb, $3, $4, now(), now()
+	WHERE NOT EXISTS (SELECT 1 FROM finding_retests WHERE finding_id=$1 AND notes=$2)`,
+		findingID, verifierRetestNote, summary, evidence)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
 // RecordFindingRetestResult never accepts a finding ID: ownership comes from the
 // runtime conversation. Identical retries are safe; a second verdict is refused.
 // A reproduced or fixed verdict needs a negative control, which is stored as a

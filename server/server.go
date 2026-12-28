@@ -419,8 +419,8 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
 		}
-		if err := s.bindVerifierRetestTool(); err != nil {
-			log.Printf("[ws5] verifier retest-tool binding: %v", err)
+		if err := s.seedVerifierVerdictTool(); err != nil {
+			log.Printf("[ws5] verifier verdict-tool seed: %v", err)
 		}
 		go s.evidenceStore().RunGC(s.ctx)
 		go s.runTrafficRetention(s.ctx)
