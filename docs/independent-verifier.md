@@ -153,10 +153,30 @@ tiers reinforce each other.
      constraint, not a WS5 defect, and it is platform-wide** — no worker (verifier
      or ordinary) can run offensive turns on the OAuth path. ARTEX expects an
      Anthropic **API-key** profile (authorized-pentest system prompt honoured) or a
-     **local model**. The reproduce-vs-false-positive behavioural proof is therefore
-     pending a non-OAuth worker LLM — the local `Qwen2.5` on `localhost:11434` is the
-     intended retry (and the on-theme one: WS5 exists to make a fallible local
-     worker trustworthy).
+     **local model**.
+   - **Local-model live run — pipeline fully proven, verdict blocked by model
+     capability (2026-12-28).** The verifier intents were re-run against the same
+     two seeded findings on a **local `Qwen2.5:7B` (Ollama)** profile, reachable
+     after opening the model path end-to-end (Ollama bound to `0.0.0.0`, the LAN
+     host:port added to `ARTEX_LLM_PRIVATE_ENDPOINTS`, and a scoped `ufw` rule for
+     the Docker bridge → host:11434). **The full WS5 chain executed live with no
+     refusal:** both intents were routed to independent `verifier` workers (V1),
+     each carried its `origin_finding` (V1b) with the finding surfaced via
+     `derived_from` (V2), and the local model ran real agentic turns (~90+ LLM
+     calls, all HTTP 200). **But `Qwen2.5:7B` is too weak for the tool-heavy
+     reproduction protocol:** both workers looped on `TodoWrite` (95 calls each,
+     hallucinating unrelated todos — "analyze the binary with Ghidra" against a web
+     SQLi finding) and issued **zero** `http_request` / `get_finding_traffic` /
+     `bind_finding_traffic` calls — they never ran baseline→attack→diff, so no
+     `reproduced` / `false_positive` verdict was produced, and without an attempt
+     cap the runs looped until cancelled. This is exactly the failure mode the spec
+     predicts ("a 7–8B local worker produces more false positives and premature
+     no's") and the direct motivation for **V4 (attempt bound / Reflector)**: a weak
+     worker must be *contained* (return `unverified` with reason) rather than thrash.
+     **Net: the plumbing is proven end-to-end on a non-refusing path; the
+     reproduce-vs-false-positive behavioural verdict needs either a more capable
+     worker model (a larger local model, or an Anthropic API-key profile) or V4 to
+     make the weak-model outcome meaningful.**
    - **Auto-dispatch (pending, own slice).** The planner creating a verifier
      intent for goal-closing findings. This is the one behaviour-changing part and
      is gated on the live validation above. Recommended policy: auto for
