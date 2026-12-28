@@ -737,6 +737,22 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// until profiles are configured — runs exactly as before. The profile key
 	// then drives the tool surface, system prompt, and wrap-up below.
 	profileKey := workerProfileKey(intent)
+	// Independence invariant (workstream 5): a verification intent must not run under
+	// a specialist profile if it is the very intent that produced the finding it is
+	// asked to reproduce — a finding is never proven by its own finder. In the normal
+	// intent graph this cannot happen (the verifier intent is a fresh node that has
+	// yielded nothing), but if any future dispatch path reused the finder intent,
+	// degrade to the base worker rather than let it self-verify under the tuned
+	// verifier contract.
+	if profileKey != workerBaseProfile {
+		if origin := verifierOriginFinding(intent); origin > 0 {
+			if finder, err := ts.FinderIntentOf(origin); err == nil && !independentOfFinder(intent.ID, finder) {
+				slog.Warn("[worker-profile] dropping specialist profile: verification intent is its own finder (independence invariant)",
+					"intent", intent.ID, "finding", origin, "finder_intent", finder, "profile", profileKey)
+				profileKey = workerBaseProfile
+			}
+		}
+	}
 	tools, def, cleanup := AugmentTools(WithToolQuery(ctx, nodeSummary(intent)), profileKey, base)
 	defer cleanup()
 

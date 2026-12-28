@@ -112,10 +112,20 @@ tiers reinforce each other.
    fires the seed, the row resolves through `SetWorkerProfileValidator`
    (live per-key DB lookup, no restart needed to enable), and the profile is
    currently **enabled** on the dev instance.
-1b. **V1b — independence check (deferred).** Thread the origin-finder id through
-   intent dispatch so a verifier intent is never routed back to the finder that
-   raised it. Split out of V1 because it is not purely additive (see Open
-   questions). Not yet built.
+1b. **V1b — independence check. ✅ Done.** A verification intent carries
+   `origin_finding` (the finding id to reproduce), validated at the planner's
+   `add_intent` write path — a real finding is stored on the payload, a bogus id
+   is dropped with a shadow warning (never fails the intent). At worker profile
+   resolution the independence invariant is enforced: if the executing intent is
+   itself the finder of that finding (`ExplorationStore.FinderIntentOf`), the
+   specialist profile is dropped and the run degrades to the base worker rather
+   than self-verify. Structurally this can't happen in the normal intent graph (a
+   verifier intent is a fresh node that has yielded nothing), so it's a defensive
+   guard against any future dispatch path that reused the finder intent. Unit-
+   tested (`FinderIntentOf`, `verifierOriginFinding`, `independentOfFinder`,
+   `TestAddIntentOriginFinding`) and the rebuilt panel verified live on the dev
+   stack. The *origin finding → verifier's reproduction context* wiring (surfacing
+   the finding's recorded evidence to the verifier run) is V2's job.
 2. **V2 — reproduction protocol.** The verifier prompt + the baseline/attack/diff
    binding flow over existing `bind_finding_traffic` roles. Validated against
    Juice Shop (a known-true SQLi/XSS reproduces; a fabricated claim comes back

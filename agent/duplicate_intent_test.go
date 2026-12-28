@@ -126,3 +126,67 @@ func TestAddIntentRejectsDuplicateInFlight(t *testing.T) {
 		t.Fatalf("same direction on a different asset refused: %s", otherAsset.Flatten())
 	}
 }
+
+// TestAddIntentOriginFinding exercises the workstream-5 origin_finding write path
+// end to end: a real finding id is stored on the verification intent's payload; a
+// bogus id is dropped with a shadow warning rather than failing the intent.
+func TestAddIntentOriginFinding(t *testing.T) {
+	d := testDB(t)
+	defer d.Close()
+	task, err := d.CreateTask("origin finding", "test", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.DeleteTask(task.ID)
+
+	es := d.Exploration(task.ExplorationID)
+	finding, err := es.AddNode("finding", map[string]any{"summary": "an SQLi on /login"}, 0, "confirmed", "worker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := NewToolSet(es, "planner")
+
+	// Helper: create an intent, return its stored payload.
+	payloadOf := func(res string) map[string]any {
+		t.Helper()
+		id, err := strconv.ParseInt(strings.TrimPrefix(res, "intent created: "), 10, 64)
+		if err != nil {
+			t.Fatalf("parse created id from %q: %v", res, err)
+		}
+		n, err := es.GetNode(id)
+		if err != nil || n == nil {
+			t.Fatalf("read intent %d: %v", id, err)
+		}
+		var p map[string]any
+		if err := json.Unmarshal(n.Payload, &p); err != nil {
+			t.Fatalf("unmarshal payload of %d: %v", id, err)
+		}
+		return p
+	}
+
+	// Real finding → stored as origin_finding, no shadow warning.
+	ok := callGuardTool(t, tools.addIntent(), fmt.Sprintf(`{"summary":"Independently reproduce the login SQLi","origin_finding":%d}`, finding))
+	if ok.IsError {
+		t.Fatal(ok.Flatten())
+	}
+	p := payloadOf(ok.Flatten())
+	if got, want := p["origin_finding"], float64(finding); got != want {
+		t.Fatalf("origin_finding stored = %v, want %v", got, want)
+	}
+	if _, bad := p["origin_finding_shadow_warning"]; bad {
+		t.Fatalf("real finding should not produce a shadow warning: %v", p["origin_finding_shadow_warning"])
+	}
+
+	// Bogus id → dropped with a shadow warning, intent still created.
+	bogus := callGuardTool(t, tools.addIntent(), `{"summary":"Reproduce a finding that does not exist","origin_finding":999999999}`)
+	if bogus.IsError {
+		t.Fatalf("bogus origin_finding should not fail the intent: %s", bogus.Flatten())
+	}
+	pb := payloadOf(bogus.Flatten())
+	if _, set := pb["origin_finding"]; set {
+		t.Fatalf("bogus origin_finding must not be stored: %v", pb["origin_finding"])
+	}
+	if _, warned := pb["origin_finding_shadow_warning"]; !warned {
+		t.Fatalf("bogus origin_finding should record a shadow warning")
+	}
+}

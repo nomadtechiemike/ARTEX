@@ -43,6 +43,11 @@ func SetWorkerProfileValidator(fn func(string) bool) {
 // worker.
 type workerProfilePayload struct {
 	Profile string `json:"profile"`
+	// OriginFinding, when > 0, is the finding node id a verification intent must
+	// independently reproduce (workstream 5). It is set by the planner's add_intent
+	// write path after validating the id names a real finding; the worker uses it
+	// only under a verifier profile.
+	OriginFinding int64 `json:"origin_finding"`
 }
 
 // WorkerProfileSeed describes a built-in specialist worker profile the server
@@ -180,4 +185,32 @@ func workerProfileKey(intent *db.Node) string {
 		return key
 	}
 	return workerBaseProfile
+}
+
+// verifierOriginFinding returns the finding id a verification intent is scoped to
+// reproduce (the "origin_finding" in the intent payload), or 0 when the intent
+// carries none or its payload is unreadable. It is independent of the profile:
+// only a verifier run acts on it, at the worker's independence check.
+func verifierOriginFinding(intent *db.Node) int64 {
+	if intent == nil || len(intent.Payload) == 0 {
+		return 0
+	}
+	var p workerProfilePayload
+	if json.Unmarshal(intent.Payload, &p) != nil {
+		return 0
+	}
+	if p.OriginFinding > 0 {
+		return p.OriginFinding
+	}
+	return 0
+}
+
+// independentOfFinder reports whether a verification run executing as
+// executingIntentID is independent of the finder of the finding it reproduces —
+// i.e. the finding's producing intent (finderIntentID) is a different node, so
+// the finding is not being proven by its own finder (the workstream-5
+// independence invariant). A finding with no recorded finder (finderIntentID==0)
+// is treated as independent: there is no finder to collide with.
+func independentOfFinder(executingIntentID, finderIntentID int64) bool {
+	return finderIntentID == 0 || finderIntentID != executingIntentID
 }

@@ -196,6 +196,54 @@ func TestBuiltinWorkerProfilesCatalog(t *testing.T) {
 	}
 }
 
+// TestVerifierOriginFinding covers reading the origin_finding selector a
+// verification intent carries (workstream 5): a positive id is returned; absent,
+// zero, or unreadable payloads yield 0. It is profile-independent.
+func TestVerifierOriginFinding(t *testing.T) {
+	cases := []struct {
+		name   string
+		intent *db.Node
+		want   int64
+	}{
+		{"nil intent", nil, 0},
+		{"empty payload", node(""), 0},
+		{"no field", node(`{"profile":"verifier"}`), 0},
+		{"zero id", node(`{"profile":"verifier","origin_finding":0}`), 0},
+		{"positive id", node(`{"profile":"verifier","origin_finding":42}`), 42},
+		{"id without profile", node(`{"origin_finding":7}`), 7},
+		{"invalid json", node(`{not json`), 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := verifierOriginFinding(tc.intent); got != tc.want {
+				t.Fatalf("verifierOriginFinding = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestIndependentOfFinder covers the workstream-5 independence invariant: a
+// verification run is independent unless it is the very intent that produced the
+// finding. A finding with no recorded finder (0) is always independent.
+func TestIndependentOfFinder(t *testing.T) {
+	cases := []struct {
+		name              string
+		executing, finder int64
+		want              bool
+	}{
+		{"no recorded finder", 10, 0, true},
+		{"different finder", 10, 11, true},
+		{"self-verification", 10, 10, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := independentOfFinder(tc.executing, tc.finder); got != tc.want {
+				t.Fatalf("independentOfFinder(%d,%d) = %v, want %v", tc.executing, tc.finder, got, tc.want)
+			}
+		})
+	}
+}
+
 // TestWorkerProfileValidatorNilResets confirms passing nil disables selection.
 func TestWorkerProfileValidatorNilResets(t *testing.T) {
 	SetWorkerProfileValidator(func(k string) bool { return true })

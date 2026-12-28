@@ -197,9 +197,19 @@ branch, reviewed, before the next starts.
   through `SetWorkerProfileValidator` (live per-key DB lookup, no restart to
   enable), profile currently **enabled** on the dev instance. Spec +
   increments in [independent-verifier.md](independent-verifier.md).
-- [ ] **WS5 next:** V1b (independence check — origin-finder id threaded through
-  dispatch so a verifier intent can't reach its own finder), then V2
-  (reproduction protocol, Juice Shop validation).
+- [x] **M6 / WS5 — V1b (independence check) done** (branch `feat/worker-profiles`):
+  a verification intent carries `origin_finding` (validated at the planner's
+  `add_intent` write path — real finding stored, bogus id dropped with a shadow
+  warning); at worker profile resolution the independence invariant is enforced
+  (`ExplorationStore.FinderIntentOf` — if the executing intent is itself the
+  finding's finder, the specialist profile is dropped and the run degrades to the
+  base worker rather than self-verify). Unit + PG-backed tests green; rebuilt
+  panel verified live on the dev stack.
+- [ ] **WS5 next:** V2 — the reproduction protocol: surface the origin finding's
+  recorded evidence to the verifier run and wire the baseline → attack → diff
+  binding over the existing `bind_finding_traffic` roles, validated against Juice
+  Shop (a known-true finding reproduces; a fabricated one comes back
+  `unverified`/`false_positive`).
 - [x] **Isolated dev-stack tooling** (branch `feat/worker-profiles`): a top-level
   `Makefile` (`make dev-up`/`dev-restart`/`dev-logs`/`dev-psql`/`dev-down`) and a
   README "Isolated Docker dev stack" section bake in the mandatory

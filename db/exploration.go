@@ -1248,6 +1248,24 @@ JOIN exploration_nodes n ON n.id = e.dst_id AND n.exploration_id = e.exploration
 WHERE e.exploration_id=$1 AND e.rel=$2 AND n.kind='finding'`, s.expID, RelYields)
 }
 
+// FinderIntentOf returns the id of the intent that produced findingID (the
+// intent --yields--> finding edge). It returns 0 (no error) when the finding has
+// no recorded producing intent in this exploration. Used by the independent-
+// verifier stage (workstream 5) to assert a verification run is not the finder
+// itself — a finding is not proven by its own finder.
+func (s *ExplorationStore) FinderIntentOf(findingID int64) (int64, error) {
+	var src int64
+	err := s.db.QueryRowContext(context.Background(), `SELECT e.src_id
+FROM exploration_edges e
+JOIN exploration_nodes n ON n.id = e.dst_id AND n.exploration_id = e.exploration_id
+WHERE e.exploration_id=$1 AND e.rel=$2 AND e.dst_id=$3 AND n.kind='finding'
+LIMIT 1`, s.expID, RelYields, findingID).Scan(&src)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return src, err
+}
+
 // FactOnlyIntent is one intent that yielded facts and no finding — the measurable
 // form of «proved but not registered».
 type FactOnlyIntent struct {

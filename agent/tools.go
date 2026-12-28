@@ -1435,18 +1435,19 @@ func (t *ToolSet) nodeDetail() actool.CoreTool {
 
 // intentItem is one exploration direction of an add_intent batch/single call.
 type intentItem struct {
-	NotBefore    string            `json:"not_before"`
-	Summary      string            `json:"summary"`
-	AssetIDs     []json.RawMessage `json:"asset_ids"`
-	ParentIDs    []json.RawMessage `json:"parent_ids"`
-	Priority     int               `json:"priority"`
-	HypothesisID json.RawMessage   `json:"hypothesis_id"`
-	NewEvidence  string            `json:"new_evidence"`
-	ReopenReason string            `json:"reopen_reason"`
-	Gains        []json.RawMessage `json:"gains"`
-	Consumes     []json.RawMessage `json:"consumes"`
-	WaitForLease bool              `json:"wait_for_lease,omitempty"`
-	Profile      string            `json:"profile,omitempty"`
+	NotBefore     string            `json:"not_before"`
+	Summary       string            `json:"summary"`
+	AssetIDs      []json.RawMessage `json:"asset_ids"`
+	ParentIDs     []json.RawMessage `json:"parent_ids"`
+	Priority      int               `json:"priority"`
+	HypothesisID  json.RawMessage   `json:"hypothesis_id"`
+	NewEvidence   string            `json:"new_evidence"`
+	ReopenReason  string            `json:"reopen_reason"`
+	Gains         []json.RawMessage `json:"gains"`
+	Consumes      []json.RawMessage `json:"consumes"`
+	WaitForLease  bool              `json:"wait_for_lease,omitempty"`
+	Profile       string            `json:"profile,omitempty"`
+	OriginFinding json.RawMessage   `json:"origin_finding,omitempty"`
 }
 
 // addOneIntent creates one intent node, links its upstream lineage, and returns the id.
@@ -1539,6 +1540,20 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 			payload["profile_shadow_warning"] = fmt.Sprintf("profile %q is not a selectable worker profile and was ignored; the intent runs under the base worker", strings.TrimSpace(it.Profile))
 		}
 	}
+	// Optional origin finding for a verification intent (workstream 5): the single
+	// finding this intent must independently reproduce. Stored only when it names a
+	// real finding node in this task's exploration; a bogus id is dropped with a
+	// shadow warning rather than failing the intent. The worker acts on it only
+	// under a specialist (verifier) profile — here it is validated and recorded,
+	// and the independence invariant (a finding is not proven by its own finder) is
+	// enforced at profile resolution in the worker.
+	if origin := pid(it.OriginFinding); origin > 0 {
+		if n, err := t.ts.GetNode(origin); err == nil && n != nil && n.Kind == db.KindFinding {
+			payload["origin_finding"] = origin
+		} else {
+			payload["origin_finding_shadow_warning"] = fmt.Sprintf("origin_finding %d is not an existing finding in this task and was ignored", origin)
+		}
+	}
 	if capWarn != "" {
 		payload["capability_shadow_warning"] = capWarn
 	}
@@ -1583,6 +1598,7 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 			"consumes":       map[string]any{"type": "array", "description": "capabilities this intent depends on (capability ids or {verb,object} objects)", "items": map[string]any{}},
 			"wait_for_lease": map[string]any{"type": "boolean", "description": "set true when queuing a mutating intent intentionally onto a host with an active mutation lease so the worker calls wait_for_lease first"},
 			"profile":        str("optional specialist worker profile key (e.g. web_recon) to execute this intent under a tuned prompt/toolset/budget; omit for the general-purpose worker. An unknown profile is ignored (the intent runs under the base worker), so only set it when a matching specialist is configured."),
+			"origin_finding": idp("optional: for a verification intent (profile=verifier), the finding node id this intent must independently reproduce. Must be an existing finding; a bogus id is ignored. The finding is never proven by its own finder — set this to the finding raised by a different intent."),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
