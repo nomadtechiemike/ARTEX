@@ -120,6 +120,56 @@ func TestExplorationFlow(t *testing.T) {
 	}
 }
 
+// TestFinderIntentOf covers the workstream-5 independence lookup: the intent
+// that --yields--> a finding, 0 for a finding with no producing intent, and 0
+// for an unknown node id (both without error).
+func TestFinderIntentOf(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		SkipPGUnavailable(t, err)
+	}
+	defer d.Close()
+
+	expID, err := d.CreateExploration("test", "finder-intent test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Exec(`DELETE FROM explorations WHERE id=$1`, expID)
+	es := d.Exploration(expID)
+
+	finderIntent, err := es.AddIntent(map[string]any{"summary": "find the bug"}, 5, nil, "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	finding, err := es.AddNode("finding", map[string]any{"summary": "the bug"}, 0, "confirmed", "worker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := es.Link(finderIntent, RelYields, finding); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := es.FinderIntentOf(finding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != finderIntent {
+		t.Fatalf("FinderIntentOf(finding) = %d, want finder intent %d", got, finderIntent)
+	}
+
+	orphan, err := es.AddNode("finding", map[string]any{"summary": "orphan"}, 0, "confirmed", "worker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := es.FinderIntentOf(orphan); err != nil || got != 0 {
+		t.Fatalf("FinderIntentOf(orphan) = %d, err=%v; want 0, nil", got, err)
+	}
+
+	if got, err := es.FinderIntentOf(999999999); err != nil || got != 0 {
+		t.Fatalf("FinderIntentOf(unknown) = %d, err=%v; want 0, nil", got, err)
+	}
+}
+
 func TestIntentPauseResumeAndCancelCleanup(t *testing.T) {
 	d, err := Open(testDSN(t))
 	if err != nil {

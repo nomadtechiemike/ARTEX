@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KORTEX Desktop</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0e14;
+        --panel: #141a24;
+        --border: #263040;
+        --text: #e6ebf2;
+        --muted: #8a96a8;
+        --accent: #4c8dff;
+        --accent-press: #3b7bed;
+        --ok: #37d08a;
+        --warn: #f0b23a;
+        --err: #f06a5a;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        background: radial-gradient(1200px 600px at 50% -10%, #16202e 0%, var(--bg) 60%);
+        color: var(--text);
+        font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        display: flex; align-items: center; justify-content: center;
+        -webkit-user-select: none; user-select: none;
+      }
+      main { width: min(560px, 92vw); transition: width 0.15s ease; }
+      body.monitoring main { width: min(960px, 96vw); }
+      .brand { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+      .brand h1 { font-size: 26px; letter-spacing: 0.5px; margin: 0; }
+      .brand .tag { color: var(--muted); font-size: 13px; }
+      p.lead { color: var(--muted); margin: 0 0 22px; }
+      .card {
+        background: var(--panel); border: 1px solid var(--border);
+        border-radius: 14px; padding: 20px;
+      }
+      label { display: block; font-size: 12px; color: var(--muted); margin: 0 0 6px; text-transform: uppercase; letter-spacing: 0.6px; }
+      .row { display: flex; gap: 10px; }
+      input[type="text"], input[type="password"] {
+        flex: 1; background: #0e131b; border: 1px solid var(--border); color: var(--text);
+        border-radius: 10px; padding: 11px 13px; font-size: 15px; outline: none;
+        -webkit-user-select: text; user-select: text;
+      }
+      input:focus { border-color: var(--accent); }
+      select {
+        background: #0e131b; border: 1px solid var(--border); color: var(--text);
+        border-radius: 10px; padding: 11px 13px; font-size: 14px; outline: none; max-width: 100%;
+      }
+      button {
+        border: 1px solid var(--border); background: #1b2332; color: var(--text);
+        border-radius: 10px; padding: 11px 16px; font-size: 14px; cursor: pointer;
+      }
+      button:hover { border-color: #39465b; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #0a0e14; font-weight: 600; }
+      button.primary:hover { background: var(--accent-press); }
+      button:disabled { opacity: 0.5; cursor: default; }
+      .status { margin-top: 14px; font-size: 13px; min-height: 20px; }
+      .status .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: middle; background: var(--muted); }
+      .status.ok .dot { background: var(--ok); }
+      .status.warn .dot { background: var(--warn); }
+      .status.err .dot { background: var(--err); }
+      .servers { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+      .chip {
+        font-size: 12px; padding: 6px 10px; border-radius: 999px; background: #0e131b;
+        border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+      }
+      .chip:hover { color: var(--text); border-color: #39465b; }
+      footer { margin-top: 18px; display: flex; justify-content: space-between; align-items: center; }
+      .docker { font-size: 12px; color: var(--muted); }
+      .docker .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--muted); vertical-align: middle; }
+      .docker.ok .dot { background: var(--ok); }
+      .docker.warn .dot { background: var(--warn); }
+      .docker.err .dot { background: var(--err); }
+      .hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+      .linkbtn {
+        background: none; border: none; color: var(--accent); cursor: pointer;
+        font-size: 13px; padding: 10px 0 0; text-align: left;
+      }
+      .linkbtn:hover { color: var(--accent-press); text-decoration: underline; }
+      .hidden { display: none !important; }
+
+      /* Monitor view */
+      .mhead { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+      .mhead h2 { margin: 0; font-size: 18px; }
+      .mhead .spacer { flex: 1; }
+      .mgrid { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 10px; align-items: end; }
+      .mgrid .field { display: flex; flex-direction: column; }
+      .mbar { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+      .mbar select { flex: 1; min-width: 200px; }
+      .console {
+        margin-top: 14px; height: 48vh; min-height: 280px; overflow-y: auto;
+        background: #080b11; border: 1px solid var(--border); border-radius: 10px;
+        padding: 10px 12px; font: 12.5px/1.55 ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+        -webkit-user-select: text; user-select: text;
+      }
+      .ln { display: flex; gap: 10px; padding: 1px 0; white-space: pre-wrap; word-break: break-word; }
+      .ln .t { color: #566072; flex: 0 0 auto; }
+      .ln .w { flex: 0 0 72px; color: var(--muted); }
+      .ln .k { flex: 0 0 auto; font-weight: 600; }
+      .ln .s { color: var(--text); opacity: 0.92; }
+      .ln.planner .w { color: var(--accent); }
+      .ln.worker  .w { color: var(--ok); }
+      .ln.system  .w { color: var(--warn); }
+      .ln.err .k, .ln.err .s { color: var(--err); }
+      .ln .k.tool { color: #c6a2ff; }
+      .mstat { margin-top: 10px; font-size: 12px; color: var(--muted); min-height: 16px; }
+      code { background: #0e131b; padding: 1px 5px; border-radius: 5px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <!-- ============ Launcher ============ -->
+      <section id="launcher">
+        <div class="brand">
+          <h1>KORTEX</h1>
+          <span class="tag">Desktop · thin client</span>
+        </div>
+        <p class="lead">Connect to a local or remote KORTEX server. The panel runs in this window and handles its own sign-in.</p>
+
+        <div class="card">
+          <label for="url">KORTEX server URL</label>
+          <div class="row">
+            <input id="url" type="text" spellcheck="false" placeholder="http://127.0.0.1:18787" />
+            <button id="test">Test</button>
+            <button id="connect" class="primary">Connect</button>
+          </div>
+          <div id="status" class="status"><span class="dot"></span><span id="status-text">Enter a server URL, or pick one below.</span></div>
+
+          <div id="servers" class="servers"></div>
+
+          <button id="open-monitor" class="linkbtn">Watch live commands →</button>
+
+          <footer>
+            <span id="docker" class="docker"><span class="dot"></span><span id="docker-text">Checking for Docker…</span></span>
+            <span class="docker">v0.1.0</span>
+          </footer>
+        </div>
+        <p class="hint">Local dev stack is usually <code>http://127.0.0.1:18787</code>; a default install listens on <code>:8787</code>.</p>
+      </section>
+
+      <!-- ============ Live command monitor ============ -->
+      <section id="monitor" class="hidden">
+        <div class="mhead">
+          <h2>Live commands</h2>
+          <span class="tag" style="color:var(--muted)">what the agents are running</span>
+          <span class="spacer"></span>
+          <button id="close-monitor">← Back</button>
+        </div>
+        <div class="card">
+          <div class="mgrid">
+            <div class="field">
+              <label for="m-url">Server URL</label>
+              <input id="m-url" type="text" spellcheck="false" placeholder="http://127.0.0.1:18787" />
+            </div>
+            <div class="field">
+              <label for="m-user">Username</label>
+              <input id="m-user" type="text" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="m-pass">Password</label>
+              <input id="m-pass" type="password" autocomplete="off" />
+            </div>
+            <button id="m-connect" class="primary">Connect</button>
+          </div>
+
+          <div class="mbar hidden" id="m-taskbar">
+            <label for="m-task" style="margin:0">Task</label>
+            <select id="m-task"></select>
+            <button id="m-refresh">↻ Tasks</button>
+            <button id="m-pause">Pause</button>
+          </div>
+
+          <div id="console" class="console"></div>
+          <div id="m-stat" class="mstat">Enter the server and your panel login, then Connect.</div>
+        </div>
+        <p class="hint">Read-only. Your login is exchanged for a short-lived token kept in memory only — nothing is written to disk.</p>
+      </section>
+    </main>
+
+    <script>
+      const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
+      const $ = (id) => document.getElementById(id);
+
+      /* ---------- Launcher ---------- */
+      const urlInput = $("url");
+      const statusEl = $("status");
+      const statusText = $("status-text");
+
+      function setStatus(kind, text) {
+        statusEl.className = "status" + (kind ? " " + kind : "");
+        statusText.textContent = text;
+      }
+      function normalizeUrl(raw) {
+        let u = (raw || "").trim();
+        if (!u) return "";
+        if (!/^https?:\/\//i.test(u)) u = "http://" + u;
+        return u.replace(/\/+$/, "");
+      }
+      async function refreshDocker() {
+        const el = $("docker"), txt = $("docker-text");
+        try {
+          const d = await invoke("detect_docker");
+          if (d.running) { el.className = "docker ok"; txt.textContent = "Docker " + (d.version || "") + " running"; }
+          else if (d.installed) { el.className = "docker warn"; txt.textContent = "Docker installed, engine not running"; }
+          else { el.className = "docker err"; txt.textContent = "Docker not detected"; }
+        } catch (e) { el.className = "docker"; txt.textContent = "Docker status unknown"; }
+      }
+      function renderServers(servers, onPick) {
+        const box = $("servers");
+        box.innerHTML = "";
+        (servers || []).forEach((s) => {
+          const chip = document.createElement("span");
+          chip.className = "chip";
+          chip.textContent = s;
+          chip.onclick = () => onPick(s);
+          box.appendChild(chip);
+        });
+      }
+      let config = { last_url: "", servers: [] };
+      async function testConnection() {
+        const url = normalizeUrl(urlInput.value);
+        if (!url) { setStatus("err", "Please enter a server URL."); return false; }
+        setStatus("", "Testing " + url + " …");
+        try {
+          const r = await invoke("probe_server", { url });
+          setStatus(r.reachable ? "ok" : "err", r.detail);
+          return r.reachable;
+        } catch (e) { setStatus("err", "Probe failed: " + e); return false; }
+      }
+      async function connect() {
+        const url = normalizeUrl(urlInput.value);
+        if (!url) { setStatus("err", "Please enter a server URL."); return; }
+        $("connect").disabled = true;
+        setStatus("", "Connecting to " + url + " …");
+        const reachable = await (async () => {
+          try { return (await invoke("probe_server", { url })).reachable; } catch { return false; }
+        })();
+        if (!reachable) {
+          setStatus("err", "Could not reach " + url + ". Check the server is running, then retry.");
+          $("connect").disabled = false;
+          return;
+        }
+        const servers = [url, ...config.servers.filter((s) => s !== url)].slice(0, 8);
+        try { await invoke("save_config", { config: { last_url: url, servers } }); } catch (e) { /* non-fatal */ }
+        window.location.href = url;
+      }
+      $("test").onclick = testConnection;
+      $("connect").onclick = connect;
+      urlInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
+
+      /* ---------- Monitor ---------- */
+      const mon = {
+        token: "", url: "", task: "", since: 0, timer: null, paused: false,
+      };
+      const KINDS = { tool_use: "⌁", round: "◆", turbo_changed: "⚙", finding: "★" };
+
+      function showMonitor() {
+        $("launcher").classList.add("hidden");
+        $("monitor").classList.remove("hidden");
+        document.body.classList.add("monitoring");
+        // Seed the monitor URL from the launcher / saved config.
+        if (!$("m-url").value) $("m-url").value = normalizeUrl(urlInput.value) || "http://127.0.0.1:18787";
+        $("m-user").focus();
+      }
+      function hideMonitor() {
+        stopPolling();
+        $("monitor").classList.add("hidden");
+        $("launcher").classList.remove("hidden");
+        document.body.classList.remove("monitoring");
+      }
+      function mstat(text) { $("m-stat").textContent = text; }
+
+      function esc(s) { const d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+      function workerClass(w) {
+        w = (w || "").toLowerCase();
+        if (w.includes("planner") || w.includes("plan")) return "planner";
+        if (w.includes("system")) return "system";
+        return "worker";
+      }
+      function appendItems(items) {
+        const box = $("console");
+        const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        for (const it of (items || [])) {
+          const row = document.createElement("div");
+          row.className = "ln " + workerClass(it.worker) + (it.is_error ? " err" : "");
+          let t = "";
+          try { t = new Date(it.ts).toLocaleTimeString(); } catch { t = ""; }
+          const kindLabel = it.tool ? it.tool : (it.kind || "");
+          const kcls = it.tool ? "k tool" : "k";
+          const sym = KINDS[it.kind] || "·";
+          const summary = (it.summary || "").slice(0, 400);
+          row.innerHTML =
+            '<span class="t">' + esc(t) + '</span>' +
+            '<span class="w">' + esc(it.worker || "") + '</span>' +
+            '<span class="' + kcls + '">' + sym + " " + esc(kindLabel) + '</span>' +
+            '<span class="s">' + esc(summary) + '</span>';
+          box.appendChild(row);
+        }
+        // cap DOM size
+        while (box.childElementCount > 2000) box.removeChild(box.firstChild);
+        if (atBottom) box.scrollTop = box.scrollHeight;
+      }
+
+      async function poll() {
+        if (mon.paused || !mon.task) return;
+        try {
+          const r = await invoke("artex_activity", { url: mon.url, token: mon.token, task: mon.task, since: mon.since });
+          if (r && Array.isArray(r.items) && r.items.length) {
+            appendItems(r.items);
+            mstat("Streaming task #" + mon.task + " · " + new Date().toLocaleTimeString());
+          }
+          if (r && typeof r.cursor === "number") mon.since = r.cursor;
+        } catch (e) {
+          mstat("Stream error: " + e);
+        }
+      }
+      function startPolling() {
+        stopPolling();
+        mon.timer = setInterval(poll, 1500);
+        poll();
+      }
+      function stopPolling() { if (mon.timer) { clearInterval(mon.timer); mon.timer = null; } }
+
+      async function loadTasks() {
+        const sel = $("m-task");
+        try {
+          const list = await invoke("artex_tasks", { url: mon.url, token: mon.token });
+          const tasks = Array.isArray(list) ? list : (list && list.tasks) || [];
+          sel.innerHTML = "";
+          if (!tasks.length) { mstat("No tasks yet on this server."); return; }
+          // newest first; prefer a running one as the default
+          tasks.forEach((t) => {
+            const o = document.createElement("option");
+            o.value = t.id;
+            o.textContent = "#" + t.id + " · " + (t.name || t.description || "task") + " (" + (t.status || "?") + ")";
+            sel.appendChild(o);
+          });
+          const running = tasks.find((t) => t.status === "running") || tasks[0];
+          sel.value = running.id;
+          selectTask(running.id);
+        } catch (e) { mstat("Could not list tasks: " + e); }
+      }
+      function selectTask(id) {
+        mon.task = String(id);
+        mon.since = 0;
+        $("console").innerHTML = "";
+        startPolling();
+      }
+
+      async function monitorConnect() {
+        const url = normalizeUrl($("m-url").value);
+        const user = $("m-user").value.trim();
+        const pass = $("m-pass").value;
+        if (!url || !user || !pass) { mstat("Fill in server, username and password."); return; }
+        $("m-connect").disabled = true;
+        mstat("Signing in…");
+        try {
+          mon.url = url;
+          mon.token = await invoke("artex_login", { url, username: user, password: pass });
+          $("m-pass").value = "";
+          $("m-taskbar").classList.remove("hidden");
+          mstat("Signed in. Loading tasks…");
+          await loadTasks();
+        } catch (e) {
+          mstat("Sign-in failed: " + e);
+        } finally {
+          $("m-connect").disabled = false;
+        }
+      }
+
+      $("open-monitor").onclick = showMonitor;
+      $("close-monitor").onclick = hideMonitor;
+      $("m-connect").onclick = monitorConnect;
+      $("m-pass").addEventListener("keydown", (e) => { if (e.key === "Enter") monitorConnect(); });
+      $("m-task").onchange = (e) => selectTask(e.target.value);
+      $("m-refresh").onclick = loadTasks;
+      $("m-pause").onclick = () => {
+        mon.paused = !mon.paused;
+        $("m-pause").textContent = mon.paused ? "Resume" : "Pause";
+        mstat(mon.paused ? "Paused." : "Resumed.");
+      };
+
+      /* ---------- init ---------- */
+      (async function init() {
+        refreshDocker();
+        try { config = (await invoke("load_config")) || config; } catch { /* defaults */ }
+        urlInput.value = config.last_url || "http://127.0.0.1:18787";
+        renderServers(config.servers, (s) => { urlInput.value = s; testConnection(); });
+        urlInput.focus();
+        urlInput.select();
+      })();
+    </script>
+  </body>
+</html>

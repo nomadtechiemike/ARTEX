@@ -20,6 +20,7 @@ import (
 type SandboxClient interface {
 	Health(ctx context.Context) (sandbox.HealthResponse, error)
 	Exec(ctx context.Context, taskID string, req sandbox.ExecRequest) (sandbox.ExecResponse, error)
+	CancelExec(ctx context.Context, taskID, execID string) error
 	Kill(ctx context.Context, taskID string) (sandbox.KillResponse, error)
 	Delete(ctx context.Context, taskID string) (sandbox.DeleteResponse, error)
 }
@@ -114,17 +115,24 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		fresh, err := taskSandboxRunInfoChecked(pg, dataDir, taskID)
+		fresh, err := taskSandboxRunInfoCheckedContext(ctx, pg, dataDir, taskID)
 		if err != nil {
 			return nil, nil, err
 		}
 		return fresh.ScopeDomains, fresh.ScopeCIDRs, nil
 	}
+	info.PinPathGrants = func(ctx context.Context) ([]sandbox.PathGrant, func(), error) {
+		tid, err := strconv.ParseInt(taskID, 10, 64)
+		if pg == nil || err != nil || tid <= 0 {
+			return nil, nil, errors.New("missing task path policy")
+		}
+		return pg.PinTaskPathGrants(ctx, tid)
+	}
 	info.ResolveDeny = func(ctx context.Context) ([]sandbox.DenyRule, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		fresh, err := taskSandboxRunInfoChecked(pg, dataDir, taskID)
+		fresh, err := taskSandboxRunInfoCheckedContext(ctx, pg, dataDir, taskID)
 		if err != nil {
 			return nil, err
 		}
@@ -144,11 +152,11 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 		}
 		// Declarations must not ask an operator to approve an explicitly blocked
 		// destination even when runtime target-gate enforcement is disabled.
-		rules, err := pg.ListAssetInterceptRules()
+		rules, err := pg.ListAssetInterceptRulesContext(ctx)
 		if err != nil {
 			return nil, err
 		}
-		block, _, err := pg.Assets().TaskInterceptRulesSplit(tid)
+		block, _, err := pg.Assets().TaskInterceptRulesSplitContext(ctx, tid)
 		if err != nil {
 			return nil, err
 		}
@@ -161,9 +169,19 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 // The returned scope is the same either way; a caller that persists the scope
 // (the egress-guard export) uses the error to refuse a partial result.
 func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.SandboxRunInfo, error) {
+	return taskSandboxRunInfoCheckedContext(context.Background(), pg, dataDir, taskID)
+}
+
+func taskSandboxRunInfoCheckedContext(ctx context.Context, pg *db.DB, dataDir, taskID string) (agent.SandboxRunInfo, error) {
 	info := agent.SandboxRunInfo{
 		TaskID:  taskID,
 		TaskDir: filepath.Join(dataDir, "tasks", taskID),
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return info, err
 	}
 	if pg == nil {
 		return info, errors.New("no database")
@@ -179,7 +197,14 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 		d = strings.ToLower(strings.TrimSpace(d))
 		d = strings.TrimPrefix(d, "*.")
 		d = strings.TrimPrefix(d, ".")
-		if d != "" && !seenDom[d] {
+		// The "=" marker is produced only for an exact_host row. A suffix
+		// value that starts with it is dropped, so it cannot be read as an
+		// exact grant. A suffix that merely contains "=" stays here: the
+		// overlay still rejects it when it is not a hostname.
+		if d == "" || strings.HasPrefix(d, "=") {
+			return
+		}
+		if !seenDom[d] {
 			seenDom[d] = true
 			info.ScopeDomains = append(info.ScopeDomains, d)
 		}
@@ -189,6 +214,21 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 		if c != "" && !seenCIDR[c] {
 			seenCIDR[c] = true
 			info.ScopeCIDRs = append(info.ScopeCIDRs, c)
+		}
+	}
+	// addExact records one hostname. The leading "=" tells the egress policy
+	// to match that name only. A value that is not a single host is dropped,
+	// so a target approval cannot widen into a suffix.
+	addExact := func(d string) {
+		d = strings.ToLower(strings.TrimSpace(d))
+		d = strings.TrimSuffix(d, ".")
+		if d == "" || strings.ContainsAny(d, "*= \t") || strings.HasPrefix(d, ".") || strings.Contains(d, "..") {
+			return
+		}
+		marked := "=" + d
+		if !seenDom[marked] {
+			seenDom[marked] = true
+			info.ScopeDomains = append(info.ScopeDomains, marked)
 		}
 	}
 	seenDeny := map[string]bool{}
@@ -219,7 +259,7 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 	}
 	var companyIDs []int64
 	seenComp := map[int64]bool{}
-	if rows, err := pg.Query(`SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, tid); err == nil {
+	if rows, err := pg.QueryContext(ctx, `SELECT kind, COALESCE(domain,''), COALESCE(net::text,''), COALESCE(value,''), COALESCE(company_id,0) FROM task_scope WHERE task_id=$1 AND approved_by_operator=true AND COALESCE(expanded,false)=false`, tid); err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var kind, dom, netStr, val string
@@ -239,6 +279,12 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 					} else {
 						addDom(val)
 					}
+				case "exact_host":
+					if dom != "" {
+						addExact(dom)
+					} else {
+						addExact(val)
+					}
 				case "cidr", "ip", "ip_range":
 					if netStr != "" {
 						addCIDR(netStr)
@@ -254,13 +300,24 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 	} else {
 		errs = append(errs, fmt.Errorf("task_scope: %w", err))
 	}
+	if err := ctx.Err(); err != nil {
+		errs = append(errs, err)
+		info.ScopeDomains = nil
+		info.ScopeCIDRs = nil
+		return info, errors.Join(errs...)
+	}
 	// Company grants are frozen at operator-approval time in task_scope_egress.
 	// Reading live company_scope/assets here let the planner's add_company_scope
 	// widen an approved task's egress without a new operator decision.
 	for _, cid := range companyIDs {
-		entries, err := pg.CompanyEgressForTask(tid, cid)
+		entries, err := pg.CompanyEgressForTaskContext(ctx, tid, cid)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("task_scope_egress: %w", err))
+			if ctx.Err() != nil {
+				info.ScopeDomains = nil
+				info.ScopeCIDRs = nil
+				return info, errors.Join(errs...)
+			}
 			continue
 		}
 		for _, e := range entries {
@@ -274,7 +331,7 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 	}
 	// Read both actions in one query so a concurrent edit cannot split the
 	// task's allow and block decisions across two different snapshots.
-	if block, allow, err := pg.Assets().TaskInterceptRulesSplit(tid); err == nil {
+	if block, allow, err := pg.Assets().TaskInterceptRulesSplitContext(ctx, tid); err == nil {
 		for _, r := range allow {
 			if !r.Enabled {
 				continue
@@ -292,10 +349,16 @@ func taskSandboxRunInfoChecked(pg *db.DB, dataDir, taskID string) (agent.Sandbox
 	} else {
 		errs = append(errs, fmt.Errorf("task_intercept_rules: %w", err))
 	}
+	if err := ctx.Err(); err != nil {
+		errs = append(errs, err)
+		info.ScopeDomains = nil
+		info.ScopeCIDRs = nil
+		return info, errors.Join(errs...)
+	}
 	// Global asset rules are blocks by definition. Task-level block rules must
 	// reach the same egress policy as the target gate; otherwise worker sockets
 	// can bypass an operator's deny rule (#802).
-	if rules, err := pg.ListAssetInterceptRules(); err == nil {
+	if rules, err := pg.ListAssetInterceptRulesContext(ctx); err == nil {
 		for _, r := range rules {
 			addDeny(r)
 		}

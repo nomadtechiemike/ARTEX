@@ -1,0 +1,32 @@
+[package]
+name = "artex-desktop"
+version = "0.1.0"
+description = "ARTEX Desktop — a thin native client over the ARTEX web panel"
+authors = ["ARTEX"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+# The `_lib` suffix keeps the lib name distinct from the bin on Windows.
+name = "artex_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Small blocking HTTP client for the optional live-activity monitor. HTTP-only
+# (no TLS) by design: the monitor targets a local ARTEX dev stack over
+# 127.0.0.1, which keeps the dependency tree tiny and the build fast. Add the
+# "tls" feature later to point the monitor at a remote https panel.
+ureq = { version = "2", default-features = false, features = ["json"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

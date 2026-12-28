@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Core capability for the launcher window. The launcher calls only the app's own commands; it needs no extra plugin permissions.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
