@@ -1147,6 +1147,29 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 - Security scan: install `govulncheck` and run `./scripts/verify.sh --security` (CI runs this on every push and pull request)
 - Mock preview (no backend): `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
 
+### Isolated Docker dev stack
+
+For a full containerised instance that shares no port, volume, network or data
+directory with any other ARTEX instance on the host, use the `docker-compose.dev.yml`
+overlay. It **must** run under the `artex-dev` project name and the `.env.dev` env
+file — the default `.env` Postgres password differs, and the panel will crash-loop on
+`password authentication failed` if the wrong one is used. The `Makefile` bakes this in:
+
+```bash
+make dev-up        # start (panel on 127.0.0.1:18787)
+make dev-restart   # rebuild artex + recreate the panel (picks up Go changes, re-runs DB seeds)
+make dev-logs      # follow the panel log
+make dev-psql      # psql shell on the dev database
+make dev-down      # stop (named Postgres volume is kept)
+```
+
+Equivalent raw invocation (see the header of `docker-compose.dev.yml`):
+
+```bash
+docker compose -p artex-dev --env-file .env.dev \
+  -f docker-compose.yml -f docker-compose.dev.yml <command>
+```
+
 ---
 
 ## Architecture

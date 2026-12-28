@@ -104,9 +104,18 @@ tiers reinforce each other.
 
 ## Increments (each default-neutral, mergeable)
 
-1. **V1 — verifier profile (plumbing).** Seed a disabled `role='worker'`
-   verifier profile (like `web_recon`); add the independence check at profile
-   resolution. No behavior change until enabled. Unit-tested.
+1. **V1 — verifier profile (plumbing). ✅ Done** (commit `02ce3245`). Seeds a
+   disabled `role='worker'` verifier profile (like `web_recon`), with the same 41
+   tool bindings as the base worker and the reproduction prompt (v1, ~11.8 KB).
+   Behavior-neutral until enabled. Unit-tested (`TestBuiltinWorkerProfilesCatalog`)
+   and smoke-tested live on the dev stack: the `worker_profiles_seed_v2` flag
+   fires the seed, the row resolves through `SetWorkerProfileValidator`
+   (live per-key DB lookup, no restart needed to enable), and the profile is
+   currently **enabled** on the dev instance.
+1b. **V1b — independence check (deferred).** Thread the origin-finder id through
+   intent dispatch so a verifier intent is never routed back to the finder that
+   raised it. Split out of V1 because it is not purely additive (see Open
+   questions). Not yet built.
 2. **V2 — reproduction protocol.** The verifier prompt + the baseline/attack/diff
    binding flow over existing `bind_finding_traffic` roles. Validated against
    Juice Shop (a known-true SQLi/XSS reproduces; a fabricated claim comes back

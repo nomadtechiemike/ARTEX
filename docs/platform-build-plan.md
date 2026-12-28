@@ -188,6 +188,24 @@ branch, reviewed, before the next starts.
 - [ ] **M2 live validation:** on a dev stack, enable `web_recon`, confirm the
   planner can route a recon intent to it and the worker resolves the profile
   (prompt + mirrored tools + 1800s budget).
+- [x] **M6 / WS5 — V1 (verifier profile plumbing) done** (branch
+  `feat/worker-profiles`, commit `02ce3245`): a disabled `role='worker'`
+  `verifier` profile seeded by `seedWorkerProfiles` (flag bumped to
+  `worker_profiles_seed_v2`), reproduction prompt (v1, ~11.8 KB), bound to the
+  base worker's 41 tools. Unit-tested (`TestBuiltinWorkerProfilesCatalog`) and
+  **smoke-tested live on the dev stack** — seed fires on recreate, row resolves
+  through `SetWorkerProfileValidator` (live per-key DB lookup, no restart to
+  enable), profile currently **enabled** on the dev instance. Spec +
+  increments in [independent-verifier.md](independent-verifier.md).
+- [ ] **WS5 next:** V1b (independence check — origin-finder id threaded through
+  dispatch so a verifier intent can't reach its own finder), then V2
+  (reproduction protocol, Juice Shop validation).
+- [x] **Isolated dev-stack tooling** (branch `feat/worker-profiles`): a top-level
+  `Makefile` (`make dev-up`/`dev-restart`/`dev-logs`/`dev-psql`/`dev-down`) and a
+  README "Isolated Docker dev stack" section bake in the mandatory
+  `-p artex-dev --env-file .env.dev` invocation — the default `.env` Postgres
+  password differs from `.env.dev`, so the wrong one crash-loops the panel on
+  `password authentication failed`.
 - [x] **M7 / B1 scaffolded** (branch `feat/worker-profiles`): a Tauri v2 thin
   client in [`desktop/`](../desktop/) — a build-free static launcher (enter a
   local/remote ARTEX URL, TCP reachability test, connect) plus a dependency-light
