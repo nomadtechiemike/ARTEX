@@ -1,8 +1,13 @@
 # Specialist worker profiles (design proposal)
 
-> **Status: proposal.** Describes how to give ARTEX Decepticon-style specialist
-> agents without abandoning the planner/worker architecture. Nothing here is
-> implemented yet; it is written to be built in phases.
+> **Status: partly implemented.** The core spine is in: per-intent `profile`
+> selection validated against enabled `role='worker'` agents
+> (`agent/worker_profile.go`, `SetWorkerProfileValidator`, `acceptWorkerProfile`),
+> profile-driven tool surface / prompt / wrap-up (M1/M2), and the independent
+> verifier built on it (WS5, see [independent-verifier.md](independent-verifier.md)).
+> Later phases (auto-dispatch, more seeded profiles) remain proposals. This doc
+> is the design + phasing reference; the quick config recipe is in
+> [fork/configuration.md](fork/configuration.md#worker-profiles-fork).
 
 ## Motivation
 
