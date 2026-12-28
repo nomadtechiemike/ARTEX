@@ -2,7 +2,12 @@
 
 import * as React from "react";
 
-import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   CpuIcon,
   EraserIcon,
@@ -16,20 +21,41 @@ import { toast } from "sonner";
 
 import { ReadErrorNotice } from "@/components/read-error-notice";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import { CHAT_SEND_MODE_OPTIONS, type ChatSendMode, setChatSendMode, useChatSendMode } from "@/lib/chat-send-mode";
+import {
+  CHAT_SEND_MODE_OPTIONS,
+  type ChatSendMode,
+  setChatSendMode,
+  useChatSendMode,
+} from "@/lib/chat-send-mode";
 import { writeQueryData } from "@/lib/query/client";
 import { queryKeys } from "@/lib/query/keys";
 import { useReadState } from "@/lib/query/use-fresh-read";
 import type { Settings } from "@/lib/types";
 
-import { isMasked, maskedPlaceholder, typedOverMask } from "./_state/proxy-pool";
+import {
+  isMasked,
+  maskedPlaceholder,
+  typedOverMask,
+} from "./_state/proxy-pool";
 import {
   beginProxyWrite,
   globalProxyMutationKey,
@@ -62,7 +88,10 @@ function rich(s: string): React.ReactNode[] {
 }
 
 export default function SystemSettingsPage() {
-  const [state, dispatch] = React.useReducer(systemSettingsPageReducer, initialSystemSettingsPageState);
+  const [state, dispatch] = React.useReducer(
+    systemSettingsPageReducer,
+    initialSystemSettingsPageState,
+  );
   const {
     switches,
     webSearch: webSearchState,
@@ -71,7 +100,15 @@ export default function SystemSettingsPage() {
     runtime,
     trafficRetention,
   } = state;
-  const { trafficCapture, agentTrafficBinding, injectPlanner, injectWorker, noaCompaction, ws5AutoDispatch } = switches;
+  const {
+    trafficCapture,
+    agentTrafficBinding,
+    injectPlanner,
+    injectWorker,
+    noaCompaction,
+    ws5AutoDispatch,
+    ws5ConfirmGate,
+  } = switches;
   const { enabled: webSearch, backend, proxy: proxyInput } = webSearchState;
   const { set: braveKeySet, input: braveKeyInput } = apiKeys.brave;
   const { set: tavilyKeySet, input: tavilyKeyInput } = apiKeys.tavily;
@@ -81,7 +118,10 @@ export default function SystemSettingsPage() {
   const sendMode = useChatSendMode();
 
   const queryClient = useQueryClient();
-  const settingsQuery = useQuery({ queryKey: queryKeys.settings(), queryFn: api.settings });
+  const settingsQuery = useQuery({
+    queryKey: queryKeys.settings(),
+    queryFn: api.settings,
+  });
   const loaded = useReadState(queryKeys.settings()).seen;
   const reseed = React.useRef(true);
   React.useEffect(() => {
@@ -95,7 +135,8 @@ export default function SystemSettingsPage() {
   // cache, which the proxy pool card refreshes after each write, so the two
   // cards always show the same state. The input below is only a draft.
   const cachedProxy = settingsQuery.data?.global_proxy ?? "";
-  const globalProxyPoolEntry = settingsQuery.data?.global_proxy_pool_entry ?? null;
+  const globalProxyPoolEntry =
+    settingsQuery.data?.global_proxy_pool_entry ?? null;
   React.useEffect(() => {
     if (loaded) dispatch({ type: "globalProxySynced", value: cachedProxy });
   }, [loaded, cachedProxy]);
@@ -112,18 +153,23 @@ export default function SystemSettingsPage() {
     dispatch({ type: "settingsLoaded", settings: s, saved: savedInput });
     // Merged against the cache as it is when written: writeQueryData first
     // waits for reads to cancel, and a proxy save may land meanwhile.
-    void writeQueryData<Settings>(queryClient, queryKeys.settings(), (old) => keepProxyFields(saved, old)).finally(() =>
-      reread?.(),
-    );
+    void writeQueryData<Settings>(queryClient, queryKeys.settings(), (old) =>
+      keepProxyFields(saved, old),
+    ).finally(() => reread?.());
     return s;
   };
-  const saveFailed = (e: Error) => toast.error(t("Save failed: {error}", { error: e.message }));
+  const saveFailed = (e: Error) =>
+    toast.error(t("Save failed: {error}", { error: e.message }));
 
   const workersSave = useMutation({
     mutationFn: (n: number) => api.setSettings({ workers: n }),
     onSuccess: (s) => {
       apply(s, "workers");
-      toast.success(t("Saved the concurrent worker agent count (applies to tasks started afterwards)"));
+      toast.success(
+        t(
+          "Saved the concurrent worker agent count (applies to tasks started afterwards)",
+        ),
+      );
     },
     onError: saveFailed,
   });
@@ -145,7 +191,8 @@ export default function SystemSettingsPage() {
     onError: saveFailed,
   });
   const retentionSave = useMutation({
-    mutationFn: (days: number) => api.setSettings({ traffic_retention_days: days }),
+    mutationFn: (days: number) =>
+      api.setSettings({ traffic_retention_days: days }),
     onSuccess: (s, days) => {
       apply(s);
       dispatch({ type: "retentionSaved", days: s.traffic_retention_days ?? 0 });
@@ -162,7 +209,9 @@ export default function SystemSettingsPage() {
     const raw = trafficRetention.trim();
     const days = Number(raw);
     if (!raw || !Number.isInteger(days) || days < 0) {
-      toast.error(t("Retention must be a whole number of days (0 keeps traffic forever)"));
+      toast.error(
+        t("Retention must be a whole number of days (0 keeps traffic forever)"),
+      );
       return;
     }
     retentionSave.mutate(days);
@@ -171,14 +220,23 @@ export default function SystemSettingsPage() {
   const prune = useMutation({
     mutationFn: api.trafficPrune,
     onSuccess: (r) =>
-      toast.success(t("Deleted {count} traffic records older than the retention window", { count: r.deleted })),
-    onError: (e) => toast.error(t("Prune failed: {error}", { error: e.message })),
+      toast.success(
+        t("Deleted {count} traffic records older than the retention window", {
+          count: r.deleted,
+        }),
+      ),
+    onError: (e) =>
+      toast.error(t("Prune failed: {error}", { error: e.message })),
   });
   const pruning = prune.isPending;
 
   const pythonDetect = useMutation({
     mutationFn: api.detectPython,
-    onSuccess: (r) => dispatch({ type: "runtimeChanged", patch: { pythonInterpreter: r.python_interpreter } }),
+    onSuccess: (r) =>
+      dispatch({
+        type: "runtimeChanged",
+        patch: { pythonInterpreter: r.python_interpreter },
+      }),
   });
 
   const trafficSave = useMutation({
@@ -193,7 +251,8 @@ export default function SystemSettingsPage() {
         );
       }
     },
-    onError: (_, v) => dispatch({ type: "switchChanged", key: "trafficCapture", value: !v }), // revert on failure
+    onError: (_, v) =>
+      dispatch({ type: "switchChanged", key: "trafficCapture", value: !v }), // revert on failure
   });
   const toggleTraffic = (v: boolean) => {
     dispatch({ type: "switchChanged", key: "trafficCapture", value: v }); // optimistic
@@ -205,17 +264,27 @@ export default function SystemSettingsPage() {
     api
       .setSettings({ constraints_inject_planner: v })
       .then(apply)
-      .catch(() => dispatch({ type: "switchChanged", key: "injectPlanner", value: !v })); // revert on failure
+      .catch(() =>
+        dispatch({ type: "switchChanged", key: "injectPlanner", value: !v }),
+      ); // revert on failure
   };
 
   const bindingSave = useMutation({
     mutationFn: (v: boolean) => api.setSettings({ agent_traffic_binding: v }),
     onSuccess: (s, v) => {
       apply(s);
-      toast.success(v ? t("Enabled automatic agent traffic binding") : t("Disabled automatic agent traffic binding"));
+      toast.success(
+        v
+          ? t("Enabled automatic agent traffic binding")
+          : t("Disabled automatic agent traffic binding"),
+      );
     },
     onError: (e, v) => {
-      dispatch({ type: "switchChanged", key: "agentTrafficBinding", value: !v });
+      dispatch({
+        type: "switchChanged",
+        key: "agentTrafficBinding",
+        value: !v,
+      });
       saveFailed(e);
     },
   });
@@ -229,7 +298,9 @@ export default function SystemSettingsPage() {
     api
       .setSettings({ constraints_inject_worker: v })
       .then(apply)
-      .catch(() => dispatch({ type: "switchChanged", key: "injectWorker", value: !v })); // revert on failure
+      .catch(() =>
+        dispatch({ type: "switchChanged", key: "injectWorker", value: !v }),
+      ); // revert on failure
   };
 
   const toggleNoaCompaction = (v: boolean) => {
@@ -240,8 +311,12 @@ export default function SystemSettingsPage() {
         apply(s);
         toast.success(
           v
-            ? t("Enabled noa context compaction (applies to runs started afterwards)")
-            : t("Disabled noa context compaction (built-in compaction restored)"),
+            ? t(
+                "Enabled noa context compaction (applies to runs started afterwards)",
+              )
+            : t(
+                "Disabled noa context compaction (built-in compaction restored)",
+              ),
         );
       })
       .catch((e) => {
@@ -258,12 +333,34 @@ export default function SystemSettingsPage() {
         apply(s);
         toast.success(
           v
-            ? t("Enabled verifier auto-dispatch (needs an enabled 'verifier' worker profile)")
+            ? t(
+                "Enabled verifier auto-dispatch (needs an enabled 'verifier' worker profile)",
+              )
             : t("Disabled verifier auto-dispatch"),
         );
       })
       .catch((e) => {
         dispatch({ type: "switchChanged", key: "ws5AutoDispatch", value: !v }); // revert on failure
+        saveFailed(e as Error);
+      });
+  };
+
+  const toggleWS5ConfirmGate = (v: boolean) => {
+    dispatch({ type: "switchChanged", key: "ws5ConfirmGate", value: v }); // optimistic
+    api
+      .setSettings({ ws5_confirm_gate: v })
+      .then((s) => {
+        apply(s);
+        toast.success(
+          v
+            ? t(
+                "Enabled confirm gate (goal-closing findings held unverified until independently reproduced)",
+              )
+            : t("Disabled confirm gate"),
+        );
+      })
+      .catch((e) => {
+        dispatch({ type: "switchChanged", key: "ws5ConfirmGate", value: !v }); // revert on failure
         saveFailed(e as Error);
       });
   };
@@ -277,14 +374,24 @@ export default function SystemSettingsPage() {
     },
     onError: async (e) => {
       saveFailed(e);
-      await queryClient.cancelQueries({ queryKey: queryKeys.settings(), exact: true });
+      await queryClient.cancelQueries({
+        queryKey: queryKeys.settings(),
+        exact: true,
+      });
       const s = await queryClient
-        .fetchQuery({ queryKey: queryKeys.settings(), queryFn: api.settings, staleTime: 0 })
+        .fetchQuery({
+          queryKey: queryKeys.settings(),
+          queryFn: api.settings,
+          staleTime: 0,
+        })
         .catch(() => null);
       if (s) {
         dispatch({
           type: "webSearchChanged",
-          patch: { enabled: !!s.web_search_enabled, backend: s.web_search_backend || "ddgs" },
+          patch: {
+            enabled: !!s.web_search_enabled,
+            backend: s.web_search_backend || "ddgs",
+          },
         });
       }
     },
@@ -300,7 +407,8 @@ export default function SystemSettingsPage() {
   });
 
   const tavilyKeySave = useMutation({
-    mutationFn: () => api.setSettings({ tavily_search_api_key: tavilyKeyInput }),
+    mutationFn: () =>
+      api.setSettings({ tavily_search_api_key: tavilyKeyInput }),
     onSuccess: (s) => {
       dispatch({ type: "apiKeySaved", provider: "tavily", settings: apply(s) });
       toast.success(t("Saved Tavily API Key"));
@@ -309,9 +417,14 @@ export default function SystemSettingsPage() {
   });
 
   const keenableKeySave = useMutation({
-    mutationFn: () => api.setSettings({ keenable_search_api_key: keenableKeyInput }),
+    mutationFn: () =>
+      api.setSettings({ keenable_search_api_key: keenableKeyInput }),
     onSuccess: (s) => {
-      dispatch({ type: "apiKeySaved", provider: "keenable", settings: apply(s) });
+      dispatch({
+        type: "apiKeySaved",
+        provider: "keenable",
+        settings: apply(s),
+      });
       toast.success(t("Saved Keenable API Key"));
     },
     onError: saveFailed,
@@ -321,7 +434,11 @@ export default function SystemSettingsPage() {
     mutationFn: () => api.setSettings({ web_search_proxy: proxyInput.trim() }),
     onSuccess: (s) => {
       apply(s, "webSearchProxy");
-      toast.success(s.web_search_proxy ? t("Saved egress proxy") : t("Cleared egress proxy (direct connection)"));
+      toast.success(
+        s.web_search_proxy
+          ? t("Saved egress proxy")
+          : t("Cleared egress proxy (direct connection)"),
+      );
     },
     onError: saveFailed,
   });
@@ -330,15 +447,22 @@ export default function SystemSettingsPage() {
   // runs at a time.
   const globalProxySave = useMutation({
     mutationKey: globalProxyMutationKey,
-    mutationFn: () => api.setSettings({ global_proxy: globalProxyInput.trim() }),
+    mutationFn: () =>
+      api.setSettings({ global_proxy: globalProxyInput.trim() }),
     onMutate: () => beginProxyWrite(queryClient),
     // The response's proxy fields go into the cache first, so a save of
     // something else can't put the previous proxy back; both views are then
     // read again below.
     onSuccess: async (s) => {
-      await writeQueryData<Settings>(queryClient, queryKeys.settings(), (old) => takeProxyFields(old, s));
+      await writeQueryData<Settings>(queryClient, queryKeys.settings(), (old) =>
+        takeProxyFields(old, s),
+      );
       dispatch({ type: "globalProxySaved", value: s.global_proxy ?? "" });
-      toast.success(s.global_proxy ? t("Saved global proxy") : t("Cleared global proxy (direct connection)"));
+      toast.success(
+        s.global_proxy
+          ? t("Saved global proxy")
+          : t("Cleared global proxy (direct connection)"),
+      );
     },
     // The typed draft is kept on failure.
     onError: saveFailed,
@@ -347,20 +471,26 @@ export default function SystemSettingsPage() {
     // settings and the pool list again.
     onSettled: () => refreshProxyViews(queryClient),
   });
-  const globalProxyBusy = useIsMutating({ mutationKey: globalProxyMutationKey }) > 0;
+  const globalProxyBusy =
+    useIsMutating({ mutationKey: globalProxyMutationKey }) > 0;
   // Unknown after a proxy write whose follow-up reads failed: the cached route may be stale.
   const proxyRouteKnown = useProxyRoute() === "known";
   // Text typed onto the hidden masked placeholder would be read as "keep the
   // saved proxy": Save would change nothing and Test would check the old one.
   const refuseTypedOverMask = () => {
     if (!typedOverMask(globalProxyInput)) return false;
-    toast.error(t("That is the placeholder for a hidden saved value, not a proxy address."));
+    toast.error(
+      t(
+        "That is the placeholder for a hidden saved value, not a proxy address.",
+      ),
+    );
     return true;
   };
   // The draft is the saved proxy's placeholder: the field shows empty.
   const globalProxyKept = globalProxyInput.trim() === maskedPlaceholder;
   const saveGlobalProxy = () => {
-    if (queryClient.isMutating({ mutationKey: globalProxyMutationKey }) > 0) return;
+    if (queryClient.isMutating({ mutationKey: globalProxyMutationKey }) > 0)
+      return;
     if (refuseTypedOverMask()) return;
     globalProxySave.mutate();
   };
@@ -369,14 +499,28 @@ export default function SystemSettingsPage() {
   const globalProxyTest = useMutation({
     mutationFn: () => api.testGlobalProxy(globalProxyInput.trim()),
     onSuccess: (r) => {
-      if (!r.ok) toast.error(t("Proxy test failed: {error}", { error: r.error || t("unknown error") }));
+      if (!r.ok)
+        toast.error(
+          t("Proxy test failed: {error}", {
+            error: r.error || t("unknown error"),
+          }),
+        );
       else if (r.ip)
         toast.success(
-          t("Proxy test succeeded · {latency} ms · egress IP {ip}", { latency: r.latency_ms ?? 0, ip: r.ip }),
+          t("Proxy test succeeded · {latency} ms · egress IP {ip}", {
+            latency: r.latency_ms ?? 0,
+            ip: r.ip,
+          }),
         );
-      else toast.success(t("Proxy test succeeded · {latency} ms", { latency: r.latency_ms ?? 0 }));
+      else
+        toast.success(
+          t("Proxy test succeeded · {latency} ms", {
+            latency: r.latency_ms ?? 0,
+          }),
+        );
     },
-    onError: (e) => toast.error(t("Proxy test failed: {error}", { error: e.message })),
+    onError: (e) =>
+      toast.error(t("Proxy test failed: {error}", { error: e.message })),
   });
 
   // Run a real "test" search ("test") against the CURRENT form values (backend +
@@ -398,9 +542,15 @@ export default function SystemSettingsPage() {
             count: r.count ?? 0,
           }),
         );
-      else toast.error(t("Search test failed: {error}", { error: r.error || t("unknown error") }));
+      else
+        toast.error(
+          t("Search test failed: {error}", {
+            error: r.error || t("unknown error"),
+          }),
+        );
     },
-    onError: (e) => toast.error(t("Search test failed: {error}", { error: e.message })),
+    onError: (e) =>
+      toast.error(t("Search test failed: {error}", { error: e.message })),
   });
 
   const saving =
@@ -424,11 +574,18 @@ export default function SystemSettingsPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t("System settings")}</h1>
-        <p className="text-muted-foreground text-sm">{t("Global runtime switches")}</p>
+        <h1 className="text-xl font-semibold tracking-tight">
+          {t("System settings")}
+        </h1>
+        <p className="text-muted-foreground text-sm">
+          {t("Global runtime switches")}
+        </p>
       </div>
       {!loaded && settingsQuery.isError && (
-        <ReadErrorNotice error={settingsQuery.error} onRetry={() => void settingsQuery.refetch()} />
+        <ReadErrorNotice
+          error={settingsQuery.error}
+          onRetry={() => void settingsQuery.refetch()}
+        />
       )}
 
       {/* Multi-column instead of grid: the web search card is several times taller than the others and
@@ -455,9 +612,13 @@ export default function SystemSettingsPage() {
               )}
             </CardDescription>
           </CardHeader>
+
           <CardContent className="space-y-2.5">
             <div className="flex items-center justify-between gap-4">
-              <Label htmlFor="traffic-capture" className="text-sm font-normal text-muted-foreground">
+              <Label
+                htmlFor="traffic-capture"
+                className="text-sm font-normal text-muted-foreground"
+              >
                 {trafficCapture
                   ? t("On · recording traffic and injecting proxy")
                   : t("Off · no agent or proxy recording, no proxy injection")}
@@ -491,10 +652,14 @@ export default function SystemSettingsPage() {
               )}
             </CardDescription>
           </CardHeader>
+
           <CardContent className="space-y-3">
             <div className="flex items-end gap-2">
               <div className="flex flex-1 flex-col gap-1.5">
-                <Label htmlFor="traffic-retention" className="text-sm font-normal text-muted-foreground">
+                <Label
+                  htmlFor="traffic-retention"
+                  className="text-sm font-normal text-muted-foreground"
+                >
                   {t("Retention (days)")}
                 </Label>
                 <Input
@@ -503,16 +668,31 @@ export default function SystemSettingsPage() {
                   min={0}
                   value={trafficRetention}
                   disabled={!loaded || savingRetention || pruning}
-                  onChange={(e) => dispatch({ type: "retentionChanged", value: e.target.value })}
+                  onChange={(e) =>
+                    dispatch({
+                      type: "retentionChanged",
+                      value: e.target.value,
+                    })
+                  }
                 />
               </div>
-              <Button variant="outline" disabled={!loaded || savingRetention || pruning} onClick={saveRetention}>
+              <Button
+                variant="outline"
+                disabled={!loaded || savingRetention || pruning}
+                onClick={saveRetention}
+              >
                 {savingRetention ? t("Saving…") : t("Save")}
               </Button>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">{t("Prune now uses the saved retention window.")}</span>
-              <Button variant="outline" disabled={!loaded || savingRetention || pruning} onClick={() => prune.mutate()}>
+              <span className="text-xs text-muted-foreground">
+                {t("Prune now uses the saved retention window.")}
+              </span>
+              <Button
+                variant="outline"
+                disabled={!loaded || savingRetention || pruning}
+                onClick={() => prune.mutate()}
+              >
                 {pruning ? t("Pruning…") : t("Prune now")}
               </Button>
             </div>
@@ -542,8 +722,13 @@ export default function SystemSettingsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
-            <Label htmlFor="agent-traffic-binding" className="text-sm font-normal text-muted-foreground">
-              {agentTrafficBinding ? t("On · increases token consumption") : t("Off · manual binding still available")}
+            <Label
+              htmlFor="agent-traffic-binding"
+              className="text-sm font-normal text-muted-foreground"
+            >
+              {agentTrafficBinding
+                ? t("On · increases token consumption")
+                : t("Off · manual binding still available")}
             </Label>
             <Switch
               id="agent-traffic-binding"
@@ -582,7 +767,10 @@ export default function SystemSettingsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
-            <Label htmlFor="global-proxy" className="text-sm font-normal text-muted-foreground">
+            <Label
+              htmlFor="global-proxy"
+              className="text-sm font-normal text-muted-foreground"
+            >
               {t("Proxy address")}
             </Label>
             <div className="flex items-center gap-2">
@@ -603,7 +791,9 @@ export default function SystemSettingsPage() {
                     ? t(
                         "A proxy is saved (hidden). Type a new address to replace it, or Clear for a direct connection.",
                       )
-                    : t("socks5://user:pass@host:1080 or http://host:port (empty = direct)")
+                    : t(
+                        "socks5://user:pass@host:1080 or http://host:port (empty = direct)",
+                      )
                 }
                 value={globalProxyKept ? "" : globalProxyInput}
                 disabled={!loaded || savingGlobalProxy}
@@ -613,10 +803,18 @@ export default function SystemSettingsPage() {
                   // routing takes Clear.
                   {
                     const value = e.target.value;
-                    if (value.trim() === "") dispatch({ type: "globalProxySaved", value: cachedProxy });
+                    if (value.trim() === "")
+                      dispatch({
+                        type: "globalProxySaved",
+                        value: cachedProxy,
+                      });
                     // A pasted placeholder is not an address (it would mean "keep").
                     else if (isMasked(value))
-                      toast.error(t("That is the placeholder for a hidden saved value, not a proxy address."));
+                      toast.error(
+                        t(
+                          "That is the placeholder for a hidden saved value, not a proxy address.",
+                        ),
+                      );
                     else dispatch({ type: "globalProxyChanged", value });
                   }
                 }
@@ -626,7 +824,9 @@ export default function SystemSettingsPage() {
                   type="button"
                   variant="outline"
                   disabled={!loaded || savingGlobalProxy}
-                  onClick={() => dispatch({ type: "globalProxyChanged", value: "" })}
+                  onClick={() =>
+                    dispatch({ type: "globalProxyChanged", value: "" })
+                  }
                 >
                   {t("Clear")}
                 </Button>
@@ -637,17 +837,28 @@ export default function SystemSettingsPage() {
                 onClick={() => {
                   if (!refuseTypedOverMask()) globalProxyTest.mutate();
                 }}
-                disabled={!loaded || testingGlobalProxy || !globalProxyInput.trim()}
+                disabled={
+                  !loaded || testingGlobalProxy || !globalProxyInput.trim()
+                }
               >
                 {testingGlobalProxy ? t("Testing…") : t("Test connection")}
               </Button>
-              <Button type="button" onClick={saveGlobalProxy} disabled={!loaded || savingGlobalProxy}>
+              <Button
+                type="button"
+                onClick={saveGlobalProxy}
+                disabled={!loaded || savingGlobalProxy}
+              >
                 {t("Save")}
               </Button>
             </div>
             {settingsQuery.data && !proxyRouteKnown && (
-              <p className="flex flex-wrap items-center gap-2 text-destructive text-xs" role="alert">
-                {t("Routing unknown: the settings could not be read again after the last proxy change.")}
+              <p
+                className="flex flex-wrap items-center gap-2 text-destructive text-xs"
+                role="alert"
+              >
+                {t(
+                  "Routing unknown: the settings could not be read again after the last proxy change.",
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -662,18 +873,28 @@ export default function SystemSettingsPage() {
             {settingsQuery.data && proxyRouteKnown && (
               <p className="text-muted-foreground text-xs">
                 {cachedProxy
-                  ? t("Configured · target traffic is set to egress through this proxy")
-                  : t("Not configured · target traffic is set to egress directly")}
+                  ? t(
+                      "Configured · target traffic is set to egress through this proxy",
+                    )
+                  : t(
+                      "Not configured · target traffic is set to egress directly",
+                    )}
               </p>
             )}
             {proxyRouteKnown && globalProxyPoolEntry && (
               <p className="text-muted-foreground text-xs">
-                {t("Activated from the proxy pool entry {label}. Saving an address here deactivates the pool.", {
-                  label: globalProxyPoolEntry.label,
-                })}
+                {t(
+                  "Activated from the proxy pool entry {label}. Saving an address here deactivates the pool.",
+                  {
+                    label: globalProxyPoolEntry.label,
+                  },
+                )}
               </p>
             )}
-            {showSandboxGlobalProxyWarning(settingsQuery.data, proxyRouteKnown) && (
+            {showSandboxGlobalProxyWarning(
+              settingsQuery.data,
+              proxyRouteKnown,
+            ) && (
               <p
                 role="status"
                 className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-600 text-xs dark:text-amber-400"
@@ -712,8 +933,13 @@ export default function SystemSettingsPage() {
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
-              <Label htmlFor="inject-planner" className="text-sm font-normal text-muted-foreground">
-                {injectPlanner ? t("Inject into planner · On") : t("Inject into planner · Off")}
+              <Label
+                htmlFor="inject-planner"
+                className="text-sm font-normal text-muted-foreground"
+              >
+                {injectPlanner
+                  ? t("Inject into planner · On")
+                  : t("Inject into planner · Off")}
               </Label>
               <Switch
                 id="inject-planner"
@@ -723,8 +949,13 @@ export default function SystemSettingsPage() {
               />
             </div>
             <div className="flex items-center justify-between gap-4">
-              <Label htmlFor="inject-worker" className="text-sm font-normal text-muted-foreground">
-                {injectWorker ? t("Inject into worker · On") : t("Inject into worker · Off")}
+              <Label
+                htmlFor="inject-worker"
+                className="text-sm font-normal text-muted-foreground"
+              >
+                {injectWorker
+                  ? t("Inject into worker · On")
+                  : t("Inject into worker · Off")}
               </Label>
               <Switch
                 id="inject-worker"
@@ -755,8 +986,13 @@ export default function SystemSettingsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
-            <Label htmlFor="noa-compaction" className="text-sm font-normal text-muted-foreground">
-              {noaCompaction ? t("noa context compaction · On") : t("noa context compaction · Off")}
+            <Label
+              htmlFor="noa-compaction"
+              className="text-sm font-normal text-muted-foreground"
+            >
+              {noaCompaction
+                ? t("noa context compaction · On")
+                : t("noa context compaction · Off")}
             </Label>
             <Switch
               id="noa-compaction"
@@ -766,7 +1002,10 @@ export default function SystemSettingsPage() {
             />
           </CardContent>
           <CardContent className="flex items-center justify-between gap-4">
-            <Label htmlFor="ws5-auto-dispatch" className="text-sm font-normal text-muted-foreground">
+            <Label
+              htmlFor="ws5-auto-dispatch"
+              className="text-sm font-normal text-muted-foreground"
+            >
               {ws5AutoDispatch
                 ? t("Independent-verifier auto-dispatch · On")
                 : t("Independent-verifier auto-dispatch · Off")}
@@ -776,6 +1015,22 @@ export default function SystemSettingsPage() {
               checked={ws5AutoDispatch}
               disabled={!loaded}
               onCheckedChange={toggleWS5AutoDispatch}
+            />
+          </CardContent>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label
+              htmlFor="ws5-confirm-gate"
+              className="text-sm font-normal text-muted-foreground"
+            >
+              {ws5ConfirmGate
+                ? t("Confirm gate · On")
+                : t("Confirm gate · Off")}
+            </Label>
+            <Switch
+              id="ws5-confirm-gate"
+              checked={ws5ConfirmGate}
+              disabled={!loaded}
+              onCheckedChange={toggleWS5ConfirmGate}
             />
           </CardContent>
         </Card>
@@ -802,7 +1057,10 @@ export default function SystemSettingsPage() {
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <div className="flex items-center justify-between gap-4">
-              <Label htmlFor="web-search" className="text-sm font-normal text-muted-foreground">
+              <Label
+                htmlFor="web-search"
+                className="text-sm font-normal text-muted-foreground"
+              >
                 {webSearch
                   ? t("Master switch on · can be enabled per agent config")
                   : t("Off · agents cannot enable web search")}
@@ -820,12 +1078,17 @@ export default function SystemSettingsPage() {
 
             {webSearch && (
               <div className="flex items-center justify-between gap-4">
-                <Label className="text-sm font-normal text-muted-foreground">{t("Search source")}</Label>
+                <Label className="text-sm font-normal text-muted-foreground">
+                  {t("Search source")}
+                </Label>
                 <Select
                   value={backend}
                   disabled={!loaded || saving}
                   onValueChange={(v) => {
-                    dispatch({ type: "webSearchChanged", patch: { backend: v } }); // optimistic
+                    dispatch({
+                      type: "webSearchChanged",
+                      patch: { backend: v },
+                    }); // optimistic
                     webSearchSave.mutate({ web_search_backend: v });
                   }}
                 >
@@ -833,11 +1096,21 @@ export default function SystemSettingsPage() {
                     <SelectValue placeholder={t("Choose a source")} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ddgs">{t("DuckDuckGo (ddgs · free, no key)")}</SelectItem>
-                    <SelectItem value="brave-free">{t("Brave (requires key)")}</SelectItem>
-                    <SelectItem value="tavily">{t("Tavily (requires key)")}</SelectItem>
-                    <SelectItem value="keenable">{t("Keenable (keyless, optional key)")}</SelectItem>
-                    <SelectItem value="deepseek">{t("DeepSeek (official)")}</SelectItem>
+                    <SelectItem value="ddgs">
+                      {t("DuckDuckGo (ddgs · free, no key)")}
+                    </SelectItem>
+                    <SelectItem value="brave-free">
+                      {t("Brave (requires key)")}
+                    </SelectItem>
+                    <SelectItem value="tavily">
+                      {t("Tavily (requires key)")}
+                    </SelectItem>
+                    <SelectItem value="keenable">
+                      {t("Keenable (keyless, optional key)")}
+                    </SelectItem>
+                    <SelectItem value="deepseek">
+                      {t("DeepSeek (official)")}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -845,7 +1118,9 @@ export default function SystemSettingsPage() {
 
             {webSearch && backend === "deepseek" && (
               <div className="border-border/60 bg-muted/30 flex flex-col gap-2 rounded-md border p-3">
-                <p className="text-sm font-medium">{t("DeepSeek official web search")}</p>
+                <p className="text-sm font-medium">
+                  {t("DeepSeek official web search")}
+                </p>
                 <p className="text-muted-foreground text-xs leading-relaxed">
                   {rich(
                     t(
@@ -870,24 +1145,43 @@ export default function SystemSettingsPage() {
 
             {webSearch && backend === "brave-free" && (
               <div className="flex flex-col gap-2">
-                <Label htmlFor="brave-key" className="text-sm font-normal text-muted-foreground">
+                <Label
+                  htmlFor="brave-key"
+                  className="text-sm font-normal text-muted-foreground"
+                >
                   Brave Search API Key
-                  {braveKeySet && <span className="ms-2 text-xs text-emerald-500">{t("Configured")}</span>}
+                  {braveKeySet && (
+                    <span className="ms-2 text-xs text-emerald-500">
+                      {t("Configured")}
+                    </span>
+                  )}
                 </Label>
                 <div className="flex items-center gap-2">
                   <Input
                     id="brave-key"
                     type="password"
                     autoComplete="off"
-                    placeholder={braveKeySet ? t("Configured (leave empty to keep)") : t("Enter Brave API Key")}
+                    placeholder={
+                      braveKeySet
+                        ? t("Configured (leave empty to keep)")
+                        : t("Enter Brave API Key")
+                    }
                     value={braveKeyInput}
                     disabled={!loaded || savingKey}
-                    onChange={(e) => dispatch({ type: "apiKeyInputChanged", provider: "brave", input: e.target.value })}
+                    onChange={(e) =>
+                      dispatch({
+                        type: "apiKeyInputChanged",
+                        provider: "brave",
+                        input: e.target.value,
+                      })
+                    }
                   />
                   <Button
                     type="button"
                     onClick={() => braveKeySave.mutate()}
-                    disabled={!loaded || savingKey || braveKeyInput.trim() === ""}
+                    disabled={
+                      !loaded || savingKey || braveKeyInput.trim() === ""
+                    }
                   >
                     {t("Save")}
                   </Button>
@@ -909,9 +1203,16 @@ export default function SystemSettingsPage() {
 
             {webSearch && backend === "tavily" && (
               <div className="flex flex-col gap-2">
-                <Label htmlFor="tavily-key" className="text-sm font-normal text-muted-foreground">
+                <Label
+                  htmlFor="tavily-key"
+                  className="text-sm font-normal text-muted-foreground"
+                >
                   Tavily Search API Key
-                  {tavilyKeySet && <span className="ms-2 text-xs text-emerald-500">{t("Configured")}</span>}
+                  {tavilyKeySet && (
+                    <span className="ms-2 text-xs text-emerald-500">
+                      {t("Configured")}
+                    </span>
+                  )}
                 </Label>
                 <div className="flex items-center gap-2">
                   <Input
@@ -919,18 +1220,26 @@ export default function SystemSettingsPage() {
                     type="password"
                     autoComplete="off"
                     placeholder={
-                      tavilyKeySet ? t("Configured (leave empty to keep)") : t("Enter Tavily API Key (tvly-…)")
+                      tavilyKeySet
+                        ? t("Configured (leave empty to keep)")
+                        : t("Enter Tavily API Key (tvly-…)")
                     }
                     value={tavilyKeyInput}
                     disabled={!loaded || savingTavilyKey}
                     onChange={(e) =>
-                      dispatch({ type: "apiKeyInputChanged", provider: "tavily", input: e.target.value })
+                      dispatch({
+                        type: "apiKeyInputChanged",
+                        provider: "tavily",
+                        input: e.target.value,
+                      })
                     }
                   />
                   <Button
                     type="button"
                     onClick={() => tavilyKeySave.mutate()}
-                    disabled={!loaded || savingTavilyKey || tavilyKeyInput.trim() === ""}
+                    disabled={
+                      !loaded || savingTavilyKey || tavilyKeyInput.trim() === ""
+                    }
                   >
                     {t("Save")}
                   </Button>
@@ -950,9 +1259,16 @@ export default function SystemSettingsPage() {
 
             {webSearch && backend === "keenable" && (
               <div className="flex flex-col gap-2">
-                <Label htmlFor="keenable-key" className="text-sm font-normal text-muted-foreground">
+                <Label
+                  htmlFor="keenable-key"
+                  className="text-sm font-normal text-muted-foreground"
+                >
                   {t("Keenable Search API Key (optional)")}
-                  {keenableKeySet && <span className="ms-2 text-xs text-emerald-500">{t("Configured")}</span>}
+                  {keenableKeySet && (
+                    <span className="ms-2 text-xs text-emerald-500">
+                      {t("Configured")}
+                    </span>
+                  )}
                 </Label>
                 <div className="flex items-center gap-2">
                   <Input
@@ -967,13 +1283,21 @@ export default function SystemSettingsPage() {
                     value={keenableKeyInput}
                     disabled={!loaded || savingKeenableKey}
                     onChange={(e) =>
-                      dispatch({ type: "apiKeyInputChanged", provider: "keenable", input: e.target.value })
+                      dispatch({
+                        type: "apiKeyInputChanged",
+                        provider: "keenable",
+                        input: e.target.value,
+                      })
                     }
                   />
                   <Button
                     type="button"
                     onClick={() => keenableKeySave.mutate()}
-                    disabled={!loaded || savingKeenableKey || keenableKeyInput.trim() === ""}
+                    disabled={
+                      !loaded ||
+                      savingKeenableKey ||
+                      keenableKeyInput.trim() === ""
+                    }
                   >
                     {t("Save")}
                   </Button>
@@ -990,19 +1314,33 @@ export default function SystemSettingsPage() {
 
             {webSearch && (
               <div className="flex flex-col gap-2">
-                <Label htmlFor="ws-proxy" className="text-sm font-normal text-muted-foreground">
+                <Label
+                  htmlFor="ws-proxy"
+                  className="text-sm font-normal text-muted-foreground"
+                >
                   {t("Egress proxy (optional)")}
                 </Label>
                 <div className="flex items-center gap-2">
                   <Input
                     id="ws-proxy"
                     autoComplete="off"
-                    placeholder={t("http://host:port or socks5://host:port (empty = direct)")}
+                    placeholder={t(
+                      "http://host:port or socks5://host:port (empty = direct)",
+                    )}
                     value={proxyInput}
                     disabled={!loaded || savingProxy}
-                    onChange={(e) => dispatch({ type: "webSearchChanged", patch: { proxy: e.target.value } })}
+                    onChange={(e) =>
+                      dispatch({
+                        type: "webSearchChanged",
+                        patch: { proxy: e.target.value },
+                      })
+                    }
                   />
-                  <Button type="button" onClick={() => proxySave.mutate()} disabled={!loaded || savingProxy}>
+                  <Button
+                    type="button"
+                    onClick={() => proxySave.mutate()}
+                    disabled={!loaded || savingProxy}
+                  >
                     {t("Save")}
                   </Button>
                 </div>
@@ -1017,7 +1355,9 @@ export default function SystemSettingsPage() {
             {webSearch && (
               <div className="flex items-center justify-between gap-4 border-t pt-4">
                 <p className="text-muted-foreground text-xs">
-                  {t('Run a real "test" search with the current config (source + proxy + key) to verify it works.')}
+                  {t(
+                    'Run a real "test" search with the current config (source + proxy + key) to verify it works.',
+                  )}
                 </p>
                 <Button
                   type="button"
@@ -1054,12 +1394,24 @@ export default function SystemSettingsPage() {
                 placeholder={t("/usr/bin/python3 (empty = auto-detect)")}
                 value={pyInterp}
                 disabled={!loaded || saving}
-                onChange={(e) => dispatch({ type: "runtimeChanged", patch: { pythonInterpreter: e.target.value } })}
+                onChange={(e) =>
+                  dispatch({
+                    type: "runtimeChanged",
+                    patch: { pythonInterpreter: e.target.value },
+                  })
+                }
               />
-              <Button variant="outline" onClick={() => pythonDetect.mutate()} disabled={!loaded || saving}>
+              <Button
+                variant="outline"
+                onClick={() => pythonDetect.mutate()}
+                disabled={!loaded || saving}
+              >
                 {t("Re-detect")}
               </Button>
-              <Button onClick={() => pythonSave.mutate()} disabled={!loaded || saving}>
+              <Button
+                onClick={() => pythonSave.mutate()}
+                disabled={!loaded || saving}
+              >
                 {t("Save")}
               </Button>
             </div>
@@ -1089,7 +1441,12 @@ export default function SystemSettingsPage() {
                 placeholder="3"
                 value={workers}
                 disabled={!loaded || savingWorkers}
-                onChange={(e) => dispatch({ type: "runtimeChanged", patch: { workers: e.target.value } })}
+                onChange={(e) =>
+                  dispatch({
+                    type: "runtimeChanged",
+                    patch: { workers: e.target.value },
+                  })
+                }
               />
               <Button onClick={saveWorkers} disabled={!loaded || savingWorkers}>
                 {t("Save")}
@@ -1117,10 +1474,16 @@ export default function SystemSettingsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex items-center justify-between gap-4">
-            <Label htmlFor="chat-send-mode" className="text-sm font-normal text-muted-foreground">
+            <Label
+              htmlFor="chat-send-mode"
+              className="text-sm font-normal text-muted-foreground"
+            >
               {t("Send mode")}
             </Label>
-            <Select value={sendMode} onValueChange={(v) => setChatSendMode(v as ChatSendMode)}>
+            <Select
+              value={sendMode}
+              onValueChange={(v) => setChatSendMode(v as ChatSendMode)}
+            >
               <SelectTrigger id="chat-send-mode" className="w-72">
                 <SelectValue />
               </SelectTrigger>
@@ -1140,17 +1503,30 @@ export default function SystemSettingsPage() {
 }
 
 function DNSLogCard() {
-  const [saved, setSaved] = React.useState<Awaited<ReturnType<typeof api.dnslogSettings>> | null>(null);
-  const [form, setForm] = React.useState({ enabled: false, server: "", domain: "" });
+  const [saved, setSaved] = React.useState<Awaited<
+    ReturnType<typeof api.dnslogSettings>
+  > | null>(null);
+  const [form, setForm] = React.useState({
+    enabled: false,
+    server: "",
+    domain: "",
+  });
   const [token, setToken] = React.useState<string | undefined>();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  const apply = React.useCallback((value: Awaited<ReturnType<typeof api.dnslogSettings>>) => {
-    setSaved(value);
-    setForm({ enabled: value.enabled, server: value.server, domain: value.domain });
-    setToken(undefined);
-    setError("");
-  }, []);
+  const apply = React.useCallback(
+    (value: Awaited<ReturnType<typeof api.dnslogSettings>>) => {
+      setSaved(value);
+      setForm({
+        enabled: value.enabled,
+        server: value.server,
+        domain: value.domain,
+      });
+      setToken(undefined);
+      setError("");
+    },
+    [],
+  );
   const load = React.useCallback(() => {
     setBusy(true);
     api
@@ -1172,7 +1548,9 @@ function DNSLogCard() {
       apply(await api.setDNSLogSettings({ ...form, token }));
       toast.success(t("Saved"));
     } catch (e) {
-      toast.error(t("Operation failed: {error}", { error: (e as Error).message }));
+      toast.error(
+        t("Operation failed: {error}", { error: (e as Error).message }),
+      );
     } finally {
       setBusy(false);
     }
@@ -1183,13 +1561,18 @@ function DNSLogCard() {
       await api.testDNSLog();
       toast.success(t("Success"));
     } catch (e) {
-      toast.error(t("Operation failed: {error}", { error: (e as Error).message }));
+      toast.error(
+        t("Operation failed: {error}", { error: (e as Error).message }),
+      );
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Card className="mb-4 break-inside-avoid md:mb-6" data-testid="dnslog-settings">
+    <Card
+      className="mb-4 break-inside-avoid md:mb-6"
+      data-testid="dnslog-settings"
+    >
       <CardHeader>
         <CardTitle>DNSLog (Interactsh)</CardTitle>
       </CardHeader>
@@ -1232,19 +1615,32 @@ function DNSLogCard() {
             type="password"
             autoComplete="new-password"
             value={token ?? ""}
-            placeholder={token === undefined && saved?.token_set ? t("Configured") : ""}
+            placeholder={
+              token === undefined && saved?.token_set ? t("Configured") : ""
+            }
             disabled={!saved || busy}
             onChange={(e) => setToken(e.target.value)}
           />
-          <Button variant="outline" disabled={!saved || busy} onClick={() => setToken("")}>
+          <Button
+            variant="outline"
+            disabled={!saved || busy}
+            onClick={() => setToken("")}
+          >
             {t("Clear")}
           </Button>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={!saved || busy || !dirty} onClick={() => void save()}>
+          <Button
+            disabled={!saved || busy || !dirty}
+            onClick={() => void save()}
+          >
             {t("Save")}
           </Button>
-          <Button variant="outline" disabled={!saved?.enabled || busy || dirty} onClick={() => void test()}>
+          <Button
+            variant="outline"
+            disabled={!saved?.enabled || busy || dirty}
+            onClick={() => void test()}
+          >
             {t("Test connection")}
           </Button>
         </div>

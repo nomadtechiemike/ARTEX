@@ -1511,6 +1511,49 @@ func (e *Engine) autoDispatchVerifiers(t *Task) (int, error) {
 	return created, nil
 }
 
+// ws5ApplyConfirmGate implements workstream-5 V3 — the confirm gate. When the
+// setting is on, it holds every goal-closing finding that was not independently
+// reproduced back to `unverified`, so a finding is never presented as confirmed
+// on its finder's word alone. The confirm/hold decision is the pure, unit-tested
+// ConfirmGateDecision over each finding's recorded retest verdict
+// (db/ws5_confirm_gate.go) — never a trusted model pass; the SQL only gathers the
+// state. Default-off and fail-open: any store error logs and leaves findings as
+// they are, so the gate can never wedge a task that would otherwise complete. It
+// is called once the verifier reproductions have settled (ws5HoldForVerification
+// no longer holds), so the verdicts it reads are final. The task still completes;
+// held findings stay visible, carrying the reason in their verification note —
+// the clean-room philosophy (nobody waits).
+func (e *Engine) ws5ApplyConfirmGate(t *Task) {
+	if !boolSettingOrFailClosed(e.m.pg, settingWS5ConfirmGate, defaultWS5ConfirmGate) {
+		return
+	}
+	states, err := t.Store.GoalClosingFindingsConfirmState()
+	if err != nil {
+		log.Printf("[ws5] task %s confirm-gate state error (gate not applied): %v", t.ID, err)
+		return
+	}
+	for _, g := range states {
+		proven, reason := db.ConfirmGateDecision(g.Outcome)
+		if proven {
+			continue
+		}
+		if g.FindingID == 0 {
+			continue // no standalone findings row to hold (nothing was presented as confirmed)
+		}
+		note := fmt.Sprintf("WS5 confirm gate: held unverified — not independently reproduced (%s). A goal-closing finding is not confirmed on its finder's word alone; an independent verifier must reproduce it with a negative control.", reason)
+		held, err := e.m.pg.HoldFindingUnverified(g.FindingID, note)
+		if err != nil {
+			log.Printf("[ws5] task %s confirm-gate hold of finding %d failed: %v", t.ID, g.FindingID, err)
+			continue
+		}
+		if held {
+			log.Printf("[ws5] task %s confirm gate held goal-closing finding %d unverified (%s)", t.ID, g.FindingID, reason)
+			e.emitActivity(t, db.Activity{Worker: "planner", Kind: "note",
+				Summary: fmt.Sprintf("WS5 confirm gate: finding #%d held unverified — not independently reproduced (%s)", g.FindingID, reason)})
+		}
+	}
+}
+
 // quietSkipEdge reports whether an edge-triggered planning round should be
 // dropped (#79): the open-goal set is unchanged since the last completed round
 // AND active work exists (open or running intents). Fails open (false) on any
@@ -2021,6 +2064,12 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			if e.ws5HoldForVerification(t) {
 				break
 			}
+			// Workstream 5 V3 — the confirm gate. The verifier reproductions have
+			// settled (the hold above no longer holds), so their verdicts are final:
+			// hold any goal-closing finding that was not independently reproduced back
+			// to unverified before the task is presented as complete. Opt-in; no-op
+			// when the setting is off. The task still completes.
+			e.ws5ApplyConfirmGate(t)
 			// All goals met → persist the task state as done (the frontend DTO shows this terminal state first).
 			// The write is fenced on the goals still being settled: a goal
 			// reopened after the planner read them as settled (for example

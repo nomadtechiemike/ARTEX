@@ -191,11 +191,74 @@ tiers reinforce each other.
      holds by construction (a fresh intent ≠ the finder) with the worker's own
      check as backstop. Operator-triggered verification for non-goal-closing
      findings stays available via `add_intent` with `origin_finding`.
-3. **V3 — the confirm gate.** Extend the finding-status approval rule so
-   `confirmed` requires an independent `reproduced`. Off by default behind config
-   so existing single-actor flows are unchanged until an operator turns it on.
+3. **V3 — the confirm gate. ✅ Done (opt-in).** When the `ws5_confirm_gate`
+   setting is on (System → Settings → Experimental), a goal-closing finding is
+   not presented as confirmed on its finder's word alone: at task completion
+   (after the auto-dispatch hold releases, so the verifier verdicts are final)
+   any goal-closing finding that was **not independently reproduced** is held back
+   to `unverified`, with the reason recorded in its verification note. The task
+   still completes — the clean-room philosophy (visible, held, nobody waits).
+   Default-off, so single-actor flows are unchanged.
+   - **The decision is a pure, unit-tested function, not a trusted model pass.**
+     Modelled on the borrowed source repos — RedAmon's `score_model.is_proven` /
+     `agent_vulnerability.promotion_decision` and Xalgorix's "not confirmed →
+     leads, never confirmed", both of which make the confirm decision a pure
+     function over recorded state and unit-test *that* with fixtures. ARTEX's
+     `db.ConfirmGateDecision` (`db/ws5_confirm_gate.go`) **fails closed**: the only
+     confirming outcome is a *completed* retest with a *reproduced* verdict backed
+     by a *negative control*; every other state (none, in-flight, failed/stopped,
+     inconclusive/fixed, or reproduced-without-control) holds the finding
+     unverified with a named reason. Proven by a RedAmon-style fixture table
+     (`TestConfirmGateDecision`, `TestConfirmGateFailsClosedExhaustive`) plus a
+     PG test of the state query and downgrade write (`TestGoalClosingFindings\
+     ConfirmState`, `TestHoldFindingUnverified`) — no live target or model needed
+     for the gate's correctness.
+   - **Verdict store: the retest channel.** The gate reads the independent
+     reproduction from `finding_retests` (the same channel operator retests and
+     clean-room re-verification already use), mapped exploration-node → findings
+     row → best retest (`ExplorationStore.GoalClosingFindingsConfirmState`). The
+     downgrade is `DB.HoldFindingUnverified`, which moves only a currently
+     `verified` finding to `unverified` and preserves its POE/report/evidence and
+     human disposition. Engine: `ws5ApplyConfirmGate` (`server/engine.go`) on the
+     planner's goals-met branch, behind `settingWS5ConfirmGate`
+     (`server/manager.go`, default off).
+   - **Relationship to clean-room and auto-dispatch.** The gate is orthogonal to
+     `ws5_auto_dispatch`: it reads whatever the retest channel holds, so a finding
+     independently retested by **any** means — an operator-launched retest, the
+     clean-room re-verification (`ARTEX_CLEAN_ROOM_RETEST`), or (next increment) a
+     WS5 auto-dispatched verifier that records its verdict into the channel —
+     satisfies it. Turned on **without** any retest feeding the channel, every
+     goal-closing finding is held `unverified` (correct but strict): the gate and
+     a verdict-producing path are meant to be enabled together.
+   - **Input path (the bridge) ✅ Done.** The auto-dispatched verifier *worker*
+     now records its verdict into `finding_retests`, so auto-dispatch + the gate
+     are end-to-end. The retest tools are bound to the `retester` *conversation*
+     agent and a worker intent has no conversation, so the bridge keys the record
+     on the worker's **run context** instead: `record_finding_retest_result`, when
+     called with no conversation in context, resolves the finding from the running
+     intent's `origin_finding` (`ExplorationStore.OriginFindingOfIntent`, V1b/V2)
+     and writes a completed, immutable row via `DB.RecordVerifierReproduction`
+     (verdict `reproduced`/`inconclusive` — never `fixed`; a `reproduced` verdict
+     still requires a negative control; a looping worker's repeat call is a no-op,
+     so it cannot spam the channel). A tool argument can never redirect the verdict
+     onto another finding — ownership is the server-owned origin, mirroring the
+     conversation-keyed retester path. The tool is bound to the `verifier` profile
+     at startup (`bindVerifierRetestTool`, one-shot flag
+     `ws5_verifier_retest_binding_v1`), the shared conclusion contract is factored
+     into `validateRetestConclusion` (reused by both record paths), and the
+     verifier prompt now directs the run to record its verdict as the final step.
+     Server: `recordVerifierReproduction` (`server/finding_retests.go`). Proven by
+     `TestVerifierReproductionBridge` (origin resolves, a reproduced verdict flips
+     the gate to confirmed, idempotent dedup, `fixed`/no-control refused,
+     inconclusive holds) plus the retester/clean-room regression over the
+     refactored validation. **Not yet live-validated on a model** — the next step
+     is one organic DeepSeek run exercising worker-find → planner-prove → verifier
+     reproduce → gate confirm end-to-end.
 4. **V4 — attempt bound / Reflector.** Cap verifier attempts; return `unverified`
-   with reason on exhaustion.
+   with reason on exhaustion. (PentAGI reference thresholds, from
+   `backend/pkg/providers/performer.go`: `maxLimitedAgentChainIterations=20`,
+   `maxReflectorCallsPerChain=3`, a graceful-shutdown window of
+   `maxAgentShutdownIterations=3`, plus repeated-tool-call detection.)
 
 ## Open questions
 

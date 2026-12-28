@@ -1161,6 +1161,9 @@ export interface Settings {
   // goal-closing finding and hold task completion until it reproduces (off by
   // default; needs an enabled role='worker' "verifier" profile).
   ws5_auto_dispatch?: boolean;
+  // Workstream 5 V3 (confirm gate): hold a goal-closing finding `unverified`
+  // unless an independent retest reproduced it (off by default).
+  ws5_confirm_gate?: boolean;
   // ---- Vulnerability IM push (channels are a standalone resource, see /api/notify/*; only three global settings live here) ----
   notify_enabled?: boolean; // master push switch, on by default; one-click kill switch for maintenance windows
   notify_public_base_url?: string; // external base URL for vulnerability detail links; empty = messages carry no link

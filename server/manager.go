@@ -518,6 +518,13 @@ const (
 	// role='worker' "verifier" profile is installed (otherwise there is nothing to
 	// dispatch to and the engine leaves completion alone).
 	settingWS5AutoDispatch = "ws5_auto_dispatch"
+	// settingWS5ConfirmGate (workstream 5 — V3, the confirm gate): when on, a
+	// goal-closing finding is not presented as confirmed on its finder's word
+	// alone — it is held `unverified` unless an independent retest reproduced it
+	// (ConfirmGateDecision, db/ws5_confirm_gate.go). Off by default, so existing
+	// flows are unchanged; the decision is a pure, unit-tested function over the
+	// recorded retest verdict, never a trusted model pass.
+	settingWS5ConfirmGate = "ws5_confirm_gate"
 	// defaultWebSearchBackend is used when web search is on but no backend was picked.
 	defaultWebSearchBackend = "ddgs"
 	// deepSeekWebSearchBackend borrows the active LLM profile instead of its own
@@ -541,6 +548,9 @@ const (
 	// defaultWS5AutoDispatch keeps the independent-verifier auto-dispatch off until
 	// an operator opts in (behaviour-neutral default).
 	defaultWS5AutoDispatch = false
+	// defaultWS5ConfirmGate keeps the V3 confirm gate off until an operator opts
+	// in (behaviour-neutral default: findings keep the finder's verification).
+	defaultWS5ConfirmGate = false
 )
 
 // ConcurrencyLimit returns whether the simultaneous-running-task cap is enabled and

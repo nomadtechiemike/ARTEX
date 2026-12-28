@@ -147,9 +147,19 @@ holds — report exactly what reproduction shows.
   you cannot settle it, leave it unverified and say why — never present an
   unsettled claim as confirmed. If reproduction shows the opposite of the claim,
   report it as a false positive.
+- **Record your verdict with record_finding_retest_result — this is the whole
+  point of the run.** After baseline → attack → diff, save exactly one conclusion:
+  verdict ` + "`reproduced`" + ` when the diff proves the claim, or ` + "`inconclusive`" + `
+  when it does not reproduce, you cannot settle it, or reproduction showed the
+  opposite (a false positive — say so in the summary). A ` + "`reproduced`" + ` verdict
+  REQUIRES a negative_control: the equivalent benign/baseline request and its
+  observed output, which distinguishes the vulnerability from a generic error or
+  static response (it is the baseline you already sent). No tool argument chooses
+  the finding — the server records your verdict against the one finding this intent
+  was given. Until you call it, your reproduction has decided nothing.
 - **Stay in scope and bounded.** Honour the scope/deny gates exactly. If you
-  cannot reproduce after a reasonable, bounded number of attempts, stop and return
-  unverified with the reason — do not loop or thrash.
+  cannot reproduce after a reasonable, bounded number of attempts, stop and record
+  ` + "`inconclusive`" + ` with the reason — do not loop or thrash.
 `
 
 // acceptWorkerProfile reports whether raw names a selectable non-base worker

@@ -1398,6 +1398,24 @@ LIMIT 1`, s.expID, RelYields, findingID).Scan(&src)
 	return src, err
 }
 
+// OriginFindingOfIntent returns the finding node id a verification intent is
+// scoped to reproduce (its payload `origin_finding`), or 0 when the intent is not
+// a verification intent or carries no valid origin. It is the server-owned
+// resolution the WS5 confirm-gate bridge uses: a verifier worker's record call is
+// keyed by the intent's origin, never by a tool argument, so the verdict cannot
+// be redirected onto another finding.
+func (s *ExplorationStore) OriginFindingOfIntent(intentID int64) (int64, error) {
+	var origin int64
+	err := s.db.QueryRowContext(context.Background(),
+		`SELECT COALESCE(NULLIF(payload->>'origin_finding','')::bigint, 0)
+FROM exploration_nodes WHERE id=$1 AND exploration_id=$2 AND kind=$3`,
+		intentID, s.expID, KindIntent).Scan(&origin)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return origin, err
+}
+
 // GoalClosingFindingsWithoutVerifier returns the ids of finding nodes that close
 // a goal in this exploration (they are the source of a `proves` edge to a goal
 // node) and do not yet have a verification intent scoped to them (no intent node
@@ -1444,6 +1462,63 @@ WHERE exploration_id=$1 AND kind=$2
   AND state IN ('open','running','blocked','paused')
   AND coalesce(payload->>'origin_finding','') <> ''`, s.expID, KindIntent).Scan(&n)
 	return n, err
+}
+
+// GoalClosingConfirmState is one goal-closing finding together with the recorded
+// outcome of its independent retest — the raw state the V3 confirm gate decides
+// over (ConfirmGateDecision). NodeID is the exploration finding node (the src of
+// the proves edge); FindingID is its standalone findings row (0 when the finding
+// node has no findings row, which fails the gate closed). Outcome is the single
+// most-relevant retest for that finding.
+type GoalClosingConfirmState struct {
+	NodeID    int64
+	FindingID int64
+	Outcome   ReproductionOutcome
+}
+
+// GoalClosingFindingsConfirmState gathers, in one round trip, every goal-closing
+// finding of this exploration (the source of a proves edge to a goal) with the
+// outcome of its independent retest, so the engine can apply the pure confirm
+// gate (ConfirmGateDecision) over the result. The SQL only collects state — the
+// yes/no is decided in Go, the way RedAmon keeps its proof rule a pure function.
+//
+// Retest selection per finding is "best first": a completed reproduced retest
+// wins (it is the only confirming outcome), else an in-flight one, else the most
+// recent terminal row. The negative-control flag is read from the evidence
+// marker RecordFindingRetestResult writes, so a reproduced verdict that somehow
+// lacks a control still fails the gate closed.
+func (s *ExplorationStore) GoalClosingFindingsConfirmState() ([]GoalClosingConfirmState, error) {
+	rows, err := s.db.QueryContext(context.Background(), `SELECT n.id,
+       COALESCE(f.id, 0),
+       COALESCE(r.status, ''), COALESCE(r.verdict, ''), COALESCE(r.has_control, false)
+FROM exploration_edges e
+JOIN exploration_nodes n ON n.id = e.src_id AND n.exploration_id = e.exploration_id AND n.kind = $2
+JOIN exploration_nodes g ON g.id = e.dst_id AND g.exploration_id = e.exploration_id AND g.kind = $3
+LEFT JOIN findings f ON f.node_id = n.id
+LEFT JOIN LATERAL (
+    SELECT status, verdict, (evidence LIKE '%### Equivalent negative control%') AS has_control
+    FROM finding_retests
+    WHERE finding_id = f.id
+    ORDER BY (status = 'completed' AND verdict = 'reproduced') DESC,
+             (status IN ('pending', 'running')) DESC,
+             id DESC
+    LIMIT 1
+) r ON true
+WHERE e.exploration_id = $1 AND e.rel = $4
+ORDER BY n.id`, s.expID, KindFinding, KindGoal, RelProves)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []GoalClosingConfirmState
+	for rows.Next() {
+		var g GoalClosingConfirmState
+		if err := rows.Scan(&g.NodeID, &g.FindingID, &g.Outcome.Status, &g.Outcome.Verdict, &g.Outcome.HasNegativeControl); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
 }
 
 // FactOnlyIntent is one intent that yielded facts and no finding — the measurable

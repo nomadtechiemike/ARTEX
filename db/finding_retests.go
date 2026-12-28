@@ -227,30 +227,75 @@ func (d *DB) StartFindingRetest(ctx context.Context, id int64) (bool, error) {
 	return n == 1, err
 }
 
-// RecordFindingRetestResult never accepts a finding ID: ownership comes from the
-// runtime conversation. Identical retries are safe; a second verdict is refused.
-// A reproduced or fixed verdict needs a negative control, which is stored as a
-// section of the evidence. Only its presence is checked, not its content.
-func (d *DB) RecordFindingRetestResult(ctx context.Context, conversationID int64, verdict, summary, evidence, negativeControl string) error {
+// verifierRetestNote marks a finding_retests row written by a WS5 independent
+// verifier worker (which has no retest conversation), so the row reads distinctly
+// from an operator / clean-room retest and a looping worker cannot spam
+// duplicates (RecordVerifierReproduction dedups on it).
+const verifierRetestNote = "WS5 independent verifier reproduction"
+
+// validateRetestConclusion checks the shared retest-conclusion contract and
+// returns the trimmed summary and the evidence with the negative-control section
+// appended. Shared by the conversation-keyed RecordFindingRetestResult
+// (retester / clean-room) and the worker-keyed RecordVerifierReproduction (the
+// WS5 confirm-gate bridge), so both enforce the same floor: a non-empty summary
+// and evidence, and a negative control for any conclusive (non-inconclusive)
+// verdict. Only the control's presence is checked, not its content.
+func validateRetestConclusion(verdict, summary, evidence, negativeControl string) (string, string, error) {
 	if verdict != "reproduced" && verdict != "fixed" && verdict != "inconclusive" {
-		return errors.New("verdict must be reproduced / fixed / inconclusive")
+		return "", "", errors.New("verdict must be reproduced / fixed / inconclusive")
 	}
 	summary, evidence = strings.TrimSpace(summary), strings.TrimSpace(evidence)
 	if summary == "" || evidence == "" {
-		return errors.New("summary and evidence must not be empty; when the result cannot be confirmed, describe the actual checks and the blocking reason")
+		return "", "", errors.New("summary and evidence must not be empty; when the result cannot be confirmed, describe the actual checks and the blocking reason")
 	}
 	negativeControl = strings.TrimSpace(negativeControl)
 	if negativeControl == "" && verdict != "inconclusive" {
-		return ErrRetestNegativeControlRequired
+		return "", "", ErrRetestNegativeControlRequired
 	}
 	if len([]rune(negativeControl)) > maxNegativeControlRunes {
-		return fmt.Errorf("negative_control exceeds maximum length of %d characters", maxNegativeControlRunes)
+		return "", "", fmt.Errorf("negative_control exceeds maximum length of %d characters", maxNegativeControlRunes)
 	}
 	if negativeControl != "" {
 		evidence += "\n\n### Equivalent negative control\n" + negativeControl
 	}
 	if len(summary) > 16000 || len(evidence) > 128000 {
-		return errors.New("retest conclusion is too long (summary ≤ 16KB, evidence ≤ 128KB)")
+		return "", "", errors.New("retest conclusion is too long (summary ≤ 16KB, evidence ≤ 128KB)")
+	}
+	return summary, evidence, nil
+}
+
+// RecordVerifierReproduction is the WS5 confirm-gate bridge: it records a verdict
+// from an independent verifier *worker* into the retest channel, keyed by the
+// finding (ownership comes from the worker's run context — its intent's
+// origin_finding — never a tool argument), not a conversation. A verifier records
+// reproduced or inconclusive, never fixed (a verifier judges reproduction, not
+// remediation). The row is written completed and immutable; a second call with
+// the same verdict (a retrying or looping worker) is a no-op success, so a weak
+// model cannot spam the channel. The gate (ConfirmGateDecision) reads these rows
+// exactly as it reads operator / clean-room retests.
+func (d *DB) RecordVerifierReproduction(ctx context.Context, findingID int64, verdict, summary, evidence, negativeControl string) error {
+	if verdict == "fixed" {
+		return errors.New("a verifier records reproduced or inconclusive, not fixed")
+	}
+	summary, evidence, err := validateRetestConclusion(verdict, summary, evidence, negativeControl)
+	if err != nil {
+		return err
+	}
+	_, err = d.ExecContext(ctx, `INSERT INTO finding_retests(finding_id, conversation_id, status, verdict, notes, snapshot, summary, evidence, started_at, finished_at)
+	SELECT $1, NULL, 'completed', $2, $3, '{}'::jsonb, $4, $5, now(), now()
+	WHERE NOT EXISTS (SELECT 1 FROM finding_retests WHERE finding_id=$1 AND notes=$3 AND status='completed' AND verdict=$2)`,
+		findingID, verdict, verifierRetestNote, summary, evidence)
+	return err
+}
+
+// RecordFindingRetestResult never accepts a finding ID: ownership comes from the
+// runtime conversation. Identical retries are safe; a second verdict is refused.
+// A reproduced or fixed verdict needs a negative control, which is stored as a
+// section of the evidence. Only its presence is checked, not its content.
+func (d *DB) RecordFindingRetestResult(ctx context.Context, conversationID int64, verdict, summary, evidence, negativeControl string) error {
+	summary, evidence, err := validateRetestConclusion(verdict, summary, evidence, negativeControl)
+	if err != nil {
+		return err
 	}
 	res, err := d.ExecContext(ctx, `UPDATE finding_retests SET verdict=$2,summary=$3,evidence=$4
 	WHERE conversation_id=$1 AND status='running' AND (verdict='' OR (verdict=$2 AND summary=$3 AND evidence=$4))`, conversationID, verdict, summary, evidence)

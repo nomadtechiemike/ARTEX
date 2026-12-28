@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -197,6 +198,14 @@ func (s *Server) findingRetestTools() []actool.CoreTool {
 				if a.Verdict == "fixed" && cleanRoomFrom(ctx) != nil {
 					return actool.Errorf("a clean-room session records reproduced or inconclusive: one failed attempt does not show a fix"), nil
 				}
+				// WS5 confirm-gate bridge: a verifier *worker* has no retest
+				// conversation, so when there is no conversation in context, resolve
+				// the finding from the worker's run context (its intent's
+				// origin_finding) and record into the retest channel keyed by the
+				// finding. Ownership is server-owned, never a tool argument.
+				if intercept.ConvIDFromContext(ctx) == 0 {
+					return s.recordVerifierReproduction(ctx, a.Verdict, a.Summary, a.Evidence, a.NegativeControl), nil
+				}
 				if err := s.m.pg.RecordFindingRetestResult(ctx, intercept.ConvIDFromContext(ctx), a.Verdict, a.Summary, a.Evidence, a.NegativeControl); err != nil {
 					return actool.Errorf(err.Error()), nil
 				}
@@ -207,6 +216,46 @@ func (s *Server) findingRetestTools() []actool.CoreTool {
 				})
 			}),
 	}
+}
+
+// recordVerifierReproduction is the record path for a WS5 verifier worker, which
+// has no retest conversation: it resolves the finding under test from the
+// worker's run context — its intent's origin_finding (V1b/V2) — and records the
+// verdict into the retest channel keyed by that finding, so the confirm gate
+// (db.ConfirmGateDecision) can read it. The verifier is shown the claim, but a
+// tool argument can never redirect the verdict onto another finding: ownership is
+// the server-owned origin, mirroring the conversation-keyed retester path.
+func (s *Server) recordVerifierReproduction(ctx context.Context, verdict, summary, evidence, negativeControl string) actool.Result {
+	ri := agent.RunInfoFrom(ctx)
+	if ri.TaskID == 0 || ri.IntentID == 0 {
+		return actool.Errorf("record_finding_retest_result is for a retest session or a verifier intent; this run is neither")
+	}
+	t, ok := s.m.Task(strconv.FormatInt(ri.TaskID, 10))
+	if !ok {
+		return actool.Errorf("this run's task is no longer loaded")
+	}
+	nodeID, err := t.Store.OriginFindingOfIntent(ri.IntentID)
+	if err != nil {
+		return actool.Errorf(err.Error())
+	}
+	if nodeID == 0 {
+		return actool.Errorf("this intent is not an independent verification intent (no origin_finding); nothing to record")
+	}
+	findingID, err := s.m.pg.FindingIDByNodeID(nodeID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return actool.Errorf(fmt.Sprintf("the finding for node %d has no standalone record to retest", nodeID))
+	}
+	if err != nil {
+		return actool.Errorf(err.Error())
+	}
+	if err := s.m.pg.RecordVerifierReproduction(ctx, findingID, verdict, summary, evidence, negativeControl); err != nil {
+		return actool.Errorf(err.Error())
+	}
+	control := ""
+	if strings.TrimSpace(negativeControl) != "" {
+		control = " (negative control recorded)"
+	}
+	return actool.Text(fmt.Sprintf("independent reproduction recorded for finding %d: verdict=%s%s", nodeID, verdict, control))
 }
 
 // Seed the editable agent atomically, without an automatic discovery trigger.
@@ -261,6 +310,23 @@ func (s *Server) seedFindingRetester() error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// bindVerifierRetestTool gives the WS5 verifier worker profile the
+// record_finding_retest_result tool so it can write its reproduction verdict into
+// the retest channel (the confirm-gate bridge). The base worker set does not
+// include it (it is retester-only), so it is added explicitly. One-shot behind
+// its own flag: a later operator unbinding is never resurrected on restart, the
+// same policy as the other built-in binding seeds.
+func (s *Server) bindVerifierRetestTool() error {
+	const flag = "ws5_verifier_retest_binding_v1"
+	if v, _, _ := s.m.pg.GetSetting(flag); v == "done" {
+		return nil
+	}
+	if err := s.m.pg.AddAgentToToolBinding(ws5VerifierProfile, []string{"record_finding_retest_result"}); err != nil {
+		return err
+	}
+	return s.m.pg.SetSetting(flag, "done")
 }
 
 func (s *Server) finishRetest(id int64, status, reason string) {

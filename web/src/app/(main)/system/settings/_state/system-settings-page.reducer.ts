@@ -25,6 +25,9 @@ export type SettingsSwitches = {
   noaCompaction: boolean;
   /** Workstream 5: independent-verifier auto-dispatch (off by default). */
   ws5AutoDispatch: boolean;
+  /** Workstream 5 V3: confirm gate — hold goal-closing findings unverified
+   * unless independently reproduced (off by default). */
+  ws5ConfirmGate: boolean;
 };
 
 export type SettingsSwitch = keyof SettingsSwitches;
@@ -91,6 +94,7 @@ export const initialSystemSettingsPageState: SystemSettingsPageState = {
     injectWorker: true,
     noaCompaction: false,
     ws5AutoDispatch: false,
+    ws5ConfirmGate: false,
   },
   webSearch: { enabled: false, backend: "ddgs", proxy: "" },
   apiKeys: {
@@ -127,6 +131,7 @@ function applySettings(state: SystemSettingsPageState, s: Settings): SystemSetti
       injectWorker: s.constraints_inject_worker !== false,
       noaCompaction: !!s.noa_compaction,
       ws5AutoDispatch: !!s.ws5_auto_dispatch,
+      ws5ConfirmGate: !!s.ws5_confirm_gate,
     }),
   );
   next = setSlice(

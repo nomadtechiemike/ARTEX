@@ -419,6 +419,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
 		}
+		if err := s.bindVerifierRetestTool(); err != nil {
+			log.Printf("[ws5] verifier retest-tool binding: %v", err)
+		}
 		go s.evidenceStore().RunGC(s.ctx)
 		go s.runTrafficRetention(s.ctx)
 		s.seedPythonInterpreter()     // custom script tool: detect the python interpreter at boot and store it (only when empty)
@@ -5084,6 +5087,9 @@ func (s *Server) settingsPayloadContext(ctx context.Context) map[string]any {
 		// finding and hold completion until it reproduces (default off). Takes effect
 		// only when an enabled role='worker' "verifier" profile is installed.
 		"ws5_auto_dispatch": s.m.pg.GetBool(settingWS5AutoDispatch, defaultWS5AutoDispatch),
+		// Workstream 5 V3: the confirm gate. When on, a goal-closing finding is held
+		// unverified unless an independent retest reproduced it (default off).
+		"ws5_confirm_gate": s.m.pg.GetBool(settingWS5ConfirmGate, defaultWS5ConfirmGate),
 		// Vulnerability IM push global settings. Channels are standalone resources managed via /api/notify/*;
 		// only the three items that "apply to all channels" live here.
 		"notify_enabled":             s.m.pg.GetBool(settingNotifyEnabled, true),
@@ -5177,6 +5183,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		// Workstream 5: independent-verifier auto-dispatch (default off); read per
 		// completion attempt, so it applies immediately, no agent rebuild.
 		WS5AutoDispatch *bool `json:"ws5_auto_dispatch"`
+		// Workstream 5 V3: the confirm gate (default off); read per completion
+		// attempt, so it applies immediately, no agent rebuild.
+		WS5ConfirmGate *bool `json:"ws5_confirm_gate"`
 		notifySettingsPatch
 		// Target noise profile: off|quiet|balanced|aggressive; null = unchanged. Applies to the next request, no agent rebuild.
 		NoiseProfile *string `json:"noise_profile"`
@@ -5315,6 +5324,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		settingConstraintsInjectWorker:  req.ConstraintsInjectWorker,
 		settingNoaCompaction:            req.NoaCompaction,
 		settingWS5AutoDispatch:          req.WS5AutoDispatch,
+		settingWS5ConfirmGate:           req.WS5ConfirmGate,
 		settingLLMPoolOn:                req.LLMPoolEnabled,
 		settingLLMPoolBindFallback:      req.LLMPoolBindFallback,
 		settingAgentTrafficBinding:      req.AgentTrafficBinding,
