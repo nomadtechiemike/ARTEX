@@ -212,11 +212,28 @@ branch, reviewed, before the next starts.
   (`get_finding_traffic`, the baseline/proof to replay) and re-binding the
   reproduction (`bind_finding_traffic`). Behaviour-neutral (opt-in via
   `origin_finding`). Unit + PG tests green; full agent + db suites green.
-- [ ] **WS5 next:** V2 **live validation** (a bounded verifier worker run against a
-  real finding — known-true reproduces, fabricated comes back unverified) then the
-  **auto-dispatch** slice (planner creates verifier intents for goal-closing
-  findings — the one behaviour-changing part, gated on the live run). Then V3
-  (confirm gate) and V4 (attempt bound / Reflector).
+- [~] **WS5 — V2 live validation: pipeline proven, behavioural proof blocked by
+  the model path (2026-12-28).** On the dev stack a local Juice Shop was scoped
+  into a task, two findings were seeded (true login-SQLi + fabricated RCE) and a
+  verifier intent injected for each; the engine routed **both to verifier workers
+  and dispatched them** (V1/V1b/V2 end-to-end). The worker LLM turns were refused:
+  see the platform constraint below. Reproduce-vs-false-positive proof is pending a
+  non-OAuth worker LLM (local `Qwen2.5` on `localhost:11434` is the retry).
+- [ ] **WS5 next:** re-run the V2 proof on a non-OAuth worker model (local Qwen2.5
+  or an API-key profile), then the **auto-dispatch** slice (planner creates
+  verifier intents for goal-closing findings — the one behaviour-changing part).
+  Then V3 (confirm gate) and V4 (attempt bound / Reflector).
+- [!] **Platform constraint — the Claude subscription (OAuth) model path refuses
+  offensive turns (2026-12-28).** The dev stack's only LLM profile is
+  `claude-oauth`; Anthropic's consumer cyber-safeguard refused goal-decomposition
+  **and** worker turns (`stop_reason refusal, category cyber`, on the model and its
+  refusal-fallback). This is not ARTEX-specific and not a WS5 issue — **no worker
+  (verifier or ordinary pentest) can run offensive content on the OAuth path**.
+  ARTEX must run its workers on an Anthropic **API-key** profile (where the
+  authorized-pentest system prompt is honoured) or a **local model** (e.g. the
+  dev box's `Qwen2.5` at `localhost:11434`, which has no such safeguard). Decide the
+  production worker-LLM path before relying on live runs. See the local-model tiers
+  above and [independent-verifier.md](independent-verifier.md).
 - [x] **Isolated dev-stack tooling** (branch `feat/worker-profiles`): a top-level
   `Makefile` (`make dev-up`/`dev-restart`/`dev-logs`/`dev-psql`/`dev-down`) and a
   README "Isolated Docker dev stack" section bake in the mandatory

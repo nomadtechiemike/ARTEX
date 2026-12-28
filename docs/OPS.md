@@ -22,6 +22,12 @@ stream for the command above. The persisted application log only records that
 a token was issued. Remove the line containing the token before sharing
 startup logs or screenshots.
 
+> **Isolated dev stack:** the `docker-compose.dev.yml` overlay remaps the panel to
+> **`http://localhost:18787`** (loopback-only, so it never collides with a default
+> instance). Use **18787**, not 8787, for the dev stack — and launch it with
+> `make dev-up` (or the raw `-p artex-dev --env-file .env.dev …` invocation). See the
+> "Isolated Docker dev stack" section in the README.
+
 From source (no embedded UI):
 
 ```bash

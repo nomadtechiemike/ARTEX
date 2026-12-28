@@ -138,10 +138,25 @@ tiers reinforce each other.
      `origin_finding` is affected. Unit + PG tests (`TestAddIntentOriginFinding`
      asserts the finding surfaces as an intent reference; catalog test pins the
      evidence-replay contract in the prompt).
-   - **Live validation (pending).** Against Juice Shop (or an existing dev-stack
-     finding): a known-true finding reproduces (`reproduced`), a fabricated claim
-     comes back `unverified`/`false_positive`. Needs a bounded live worker run;
-     deferred to an explicit go-ahead.
+   - **Live validation — pipeline proven; behavioural proof blocked by the model
+     path (2026-12-28).** On the dev stack: a local OWASP Juice Shop was stood up,
+     a task was scoped to it, and **two findings were seeded** (one true — the
+     `/rest/user/login` SQLi auth bypass; one fabricated — a non-existent
+     `/rest/admin/exec` RCE) with a **verifier intent injected for each**. The
+     engine routed both intents to **verifier** workers and dispatched them — V1
+     routing, V1b origin, and V2 evidence-surfacing all executed end-to-end. The
+     **worker LLM turns were refused**, however: the stack's only LLM profile is
+     the Claude **subscription (OAuth)** path, whose consumer cyber-safeguard
+     refuses offensive-security turns (it refused goal-decomposition and both
+     verifier runs, on the model and its fallback), so both intents ended
+     `blocked`/`model_error` with no reproduction verdict. **This is a model-path
+     constraint, not a WS5 defect, and it is platform-wide** — no worker (verifier
+     or ordinary) can run offensive turns on the OAuth path. ARTEX expects an
+     Anthropic **API-key** profile (authorized-pentest system prompt honoured) or a
+     **local model**. The reproduce-vs-false-positive behavioural proof is therefore
+     pending a non-OAuth worker LLM — the local `Qwen2.5` on `localhost:11434` is the
+     intended retry (and the on-theme one: WS5 exists to make a fallible local
+     worker trustworthy).
    - **Auto-dispatch (pending, own slice).** The planner creating a verifier
      intent for goal-closing findings. This is the one behaviour-changing part and
      is gated on the live validation above. Recommended policy: auto for
