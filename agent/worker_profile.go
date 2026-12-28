@@ -171,6 +171,16 @@ func acceptWorkerProfile(raw string) (string, bool) {
 	return "", false
 }
 
+// WorkerProfileSelectable reports whether key names a currently selectable
+// non-base worker profile (an enabled role='worker' agent, per the installed
+// validator). Exported for the engine's workstream-5 auto-dispatch, which only
+// creates a verifier intent when the "verifier" profile actually exists —
+// otherwise there is nothing to dispatch to. Same rules as acceptWorkerProfile.
+func WorkerProfileSelectable(key string) bool {
+	_, ok := acceptWorkerProfile(key)
+	return ok
+}
+
 // workerProfileKey resolves the specialist worker profile for an intent. It
 // reads an optional "profile" key from the intent payload and accepts it only
 // when acceptWorkerProfile does; otherwise it returns workerBaseProfile.

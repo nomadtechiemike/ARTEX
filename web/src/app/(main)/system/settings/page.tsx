@@ -71,7 +71,7 @@ export default function SystemSettingsPage() {
     runtime,
     trafficRetention,
   } = state;
-  const { trafficCapture, agentTrafficBinding, injectPlanner, injectWorker, noaCompaction } = switches;
+  const { trafficCapture, agentTrafficBinding, injectPlanner, injectWorker, noaCompaction, ws5AutoDispatch } = switches;
   const { enabled: webSearch, backend, proxy: proxyInput } = webSearchState;
   const { set: braveKeySet, input: braveKeyInput } = apiKeys.brave;
   const { set: tavilyKeySet, input: tavilyKeyInput } = apiKeys.tavily;
@@ -246,6 +246,24 @@ export default function SystemSettingsPage() {
       })
       .catch((e) => {
         dispatch({ type: "switchChanged", key: "noaCompaction", value: !v }); // revert on failure
+        saveFailed(e as Error);
+      });
+  };
+
+  const toggleWS5AutoDispatch = (v: boolean) => {
+    dispatch({ type: "switchChanged", key: "ws5AutoDispatch", value: v }); // optimistic
+    api
+      .setSettings({ ws5_auto_dispatch: v })
+      .then((s) => {
+        apply(s);
+        toast.success(
+          v
+            ? t("Enabled verifier auto-dispatch (needs an enabled 'verifier' worker profile)")
+            : t("Disabled verifier auto-dispatch"),
+        );
+      })
+      .catch((e) => {
+        dispatch({ type: "switchChanged", key: "ws5AutoDispatch", value: !v }); // revert on failure
         saveFailed(e as Error);
       });
   };
@@ -745,6 +763,19 @@ export default function SystemSettingsPage() {
               checked={noaCompaction}
               disabled={!loaded}
               onCheckedChange={toggleNoaCompaction}
+            />
+          </CardContent>
+          <CardContent className="flex items-center justify-between gap-4">
+            <Label htmlFor="ws5-auto-dispatch" className="text-sm font-normal text-muted-foreground">
+              {ws5AutoDispatch
+                ? t("Independent-verifier auto-dispatch · On")
+                : t("Independent-verifier auto-dispatch · Off")}
+            </Label>
+            <Switch
+              id="ws5-auto-dispatch"
+              checked={ws5AutoDispatch}
+              disabled={!loaded}
+              onCheckedChange={toggleWS5AutoDispatch}
             />
           </CardContent>
         </Card>

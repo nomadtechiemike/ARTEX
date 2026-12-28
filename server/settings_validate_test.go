@@ -183,14 +183,14 @@ func TestPutSettingsStoreFailureChangesNothing(t *testing.T) {
 	t.Cleanup(func() { egress.SetProfile(prev) })
 	off, _ := egress.ProfileByName("off")
 	const body = `{"traffic_retention_days":7,"noise_profile":"quiet","constraints_inject_planner":false,
-		"constraints_inject_worker":false,"triage_min_confidence":0.9,"triage_profile_id":0,"noa_compaction":true,
+		"constraints_inject_worker":false,"triage_min_confidence":0.9,"triage_profile_id":0,"noa_compaction":true,"ws5_auto_dispatch":true,
 		"workers":8,"task_concurrency_enabled":true,"task_concurrency_limit":2,"python_interpreter":"/opt/python3",
 		"llm_record":true,"llm_pool_enabled":true,"llm_pool_bind_fallback":true,"agent_traffic_binding":false,
 		"traffic_capture":true,"web_search_enabled":true,"web_search_backend":"tavily","notify_enabled":false}`
 
 	for _, key := range []string{
 		settingTrafficRetentionDays, settingNoiseProfile, settingConstraintsInjectPlanner, settingConstraintsInjectWorker,
-		settingTriageMinConfidence, settingTriageProfile, settingNoaCompaction, settingWorkers, settingConcurrencyLimit,
+		settingTriageMinConfidence, settingTriageProfile, settingNoaCompaction, settingWS5AutoDispatch, settingWorkers, settingConcurrencyLimit,
 		settingConcurrencyOn, settingPythonInterp, settingLLMRecord, settingLLMPoolOn, settingLLMPoolBindFallback,
 		settingAgentTrafficBinding, settingTrafficCapture, settingWebSearchOn, settingWebSearchBackend, settingNotifyEnabled,
 	} {

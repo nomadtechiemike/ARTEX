@@ -1157,6 +1157,10 @@ export interface Settings {
   // platform's four agent kinds (planner/worker/main agent/chat) have context compression
   // taken over by noa, replacing built-in compaction; read once per run, applying to runs started afterwards.
   noa_compaction?: boolean;
+  // Workstream 5 (independent verifier): auto-dispatch a verifier intent for each
+  // goal-closing finding and hold task completion until it reproduces (off by
+  // default; needs an enabled role='worker' "verifier" profile).
+  ws5_auto_dispatch?: boolean;
   // ---- Vulnerability IM push (channels are a standalone resource, see /api/notify/*; only three global settings live here) ----
   notify_enabled?: boolean; // master push switch, on by default; one-click kill switch for maintenance windows
   notify_public_base_url?: string; // external base URL for vulnerability detail links; empty = messages carry no link

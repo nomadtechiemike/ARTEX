@@ -5080,6 +5080,10 @@ func (s *Server) settingsPayloadContext(ctx context.Context) map[string]any {
 		// Experimental: noa model-driven context compaction (default off). When on, noa takes over context
 		// compaction for the platform's four agent kinds, replacing built-in compaction; read once per run, applies to runs started afterwards.
 		"noa_compaction": s.m.NoaCompactionEnabled(),
+		// Workstream 5: auto-dispatch an independent verifier for each goal-closing
+		// finding and hold completion until it reproduces (default off). Takes effect
+		// only when an enabled role='worker' "verifier" profile is installed.
+		"ws5_auto_dispatch": s.m.pg.GetBool(settingWS5AutoDispatch, defaultWS5AutoDispatch),
 		// Vulnerability IM push global settings. Channels are standalone resources managed via /api/notify/*;
 		// only the three items that "apply to all channels" live here.
 		"notify_enabled":             s.m.pg.GetBool(settingNotifyEnabled, true),
@@ -5170,6 +5174,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		TriageMinConfidence *float64 `json:"triage_min_confidence"`
 		// Experimental: noa context compaction switch (default off); read per run, applies to runs started afterwards, no agent rebuild needed.
 		NoaCompaction *bool `json:"noa_compaction"`
+		// Workstream 5: independent-verifier auto-dispatch (default off); read per
+		// completion attempt, so it applies immediately, no agent rebuild.
+		WS5AutoDispatch *bool `json:"ws5_auto_dispatch"`
 		notifySettingsPatch
 		// Target noise profile: off|quiet|balanced|aggressive; null = unchanged. Applies to the next request, no agent rebuild.
 		NoiseProfile *string `json:"noise_profile"`
@@ -5307,6 +5314,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		settingConstraintsInjectPlanner: req.ConstraintsInjectPlanner,
 		settingConstraintsInjectWorker:  req.ConstraintsInjectWorker,
 		settingNoaCompaction:            req.NoaCompaction,
+		settingWS5AutoDispatch:          req.WS5AutoDispatch,
 		settingLLMPoolOn:                req.LLMPoolEnabled,
 		settingLLMPoolBindFallback:      req.LLMPoolBindFallback,
 		settingAgentTrafficBinding:      req.AgentTrafficBinding,

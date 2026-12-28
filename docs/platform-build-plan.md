@@ -219,10 +219,22 @@ branch, reviewed, before the next starts.
   and dispatched them** (V1/V1b/V2 end-to-end). The worker LLM turns were refused:
   see the platform constraint below. Reproduce-vs-false-positive proof is pending a
   non-OAuth worker LLM (local `Qwen2.5` on `localhost:11434` is the retry).
-- [ ] **WS5 next:** re-run the V2 proof on a non-OAuth worker model (local Qwen2.5
-  or an API-key profile), then the **auto-dispatch** slice (planner creates
-  verifier intents for goal-closing findings — the one behaviour-changing part).
-  Then V3 (confirm gate) and V4 (attempt bound / Reflector).
+- [x] **WS5 — behavioural proof on DeepSeek (2026-12-28).** Re-ran the V2 proof on
+  a non-OAuth worker model (DeepSeek, profile 3): both verifier workers ran with no
+  refusal and returned correct verdicts — true login-SQLi → **reproduced** (admin
+  JWT via `' OR 1=1--`, baseline 401 vs attack 200), fabricated RCE →
+  **false_positive** (PoC returns HTTP 500 "Unexpected path", no command output).
+  Recipe committed: `docs/fork/ws5-verifier-proof.sql` + `.md`.
+- [x] **WS5 — auto-dispatch (opt-in) (2026-12-28, branch `feat/worker-profiles`).**
+  The engine now auto-creates a verifier intent for each goal-closing finding and
+  holds task completion until it reproduces, gated behind the `ws5_auto_dispatch`
+  setting (System → Settings → Experimental, default off; needs an enabled
+  `verifier` worker profile). `ws5HoldForVerification`/`autoDispatchVerifiers`
+  (`server/engine.go`), store queries in `db/exploration.go`, unit-tested
+  (`db/ws5_autodispatch_test.go`); build + vet + web tsc green.
+- [ ] **WS5 next:** V3 (confirm gate — `confirmed` requires an independent
+  `reproduced`) and V4 (attempt bound / Reflector). Live-validate auto-dispatch
+  end-to-end on DeepSeek when convenient.
 - [!] **Platform constraint — the Claude subscription (OAuth) model path refuses
   offensive turns (2026-12-28).** The dev stack's only LLM profile is
   `claude-oauth`; Anthropic's consumer cyber-safeguard refused goal-decomposition

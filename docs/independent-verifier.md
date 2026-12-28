@@ -177,10 +177,20 @@ tiers reinforce each other.
      reproduce-vs-false-positive behavioural verdict needs either a more capable
      worker model (a larger local model, or an Anthropic API-key profile) or V4 to
      make the weak-model outcome meaningful.**
-   - **Auto-dispatch (pending, own slice).** The planner creating a verifier
-     intent for goal-closing findings. This is the one behaviour-changing part and
-     is gated on the live validation above. Recommended policy: auto for
-     goal-closing findings, operator-triggered for the rest.
+   - **Auto-dispatch ✅ Done (opt-in).** When the `ws5_auto_dispatch` setting is on
+     (System → Settings → Experimental) and an enabled `verifier` worker profile
+     exists, the engine creates a verifier intent for every goal-closing finding
+     (a finding that is the source of a `proves` edge to a goal) and **holds task
+     completion** until those reproductions settle — the task stays running, a
+     worker claims the verifier intent, and a later round completes once it is
+     done. Off by default, so single-actor flows are unchanged; it never alters a
+     goal's proven state (that is V3). Engine: `ws5HoldForVerification` /
+     `autoDispatchVerifiers` (`server/engine.go`) on the planner's goals-met
+     branch; store queries `GoalClosingFindingsWithoutVerifier` /
+     `OpenVerifierIntentCount` (`db/exploration.go`). The independence invariant
+     holds by construction (a fresh intent ≠ the finder) with the worker's own
+     check as backstop. Operator-triggered verification for non-goal-closing
+     findings stays available via `add_intent` with `origin_finding`.
 3. **V3 — the confirm gate.** Extend the finding-status approval rule so
    `confirmed` requires an independent `reproduced`. Off by default behind config
    so existing single-actor flows are unchanged until an operator turns it on.

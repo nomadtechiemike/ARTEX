@@ -511,6 +511,13 @@ const (
 	// (0..1, empty = 0.5). Confidence on true duplicates moves with the question's
 	// width, so this is a knob rather than a constant.
 	settingTriageMinConfidence = "triage_min_confidence"
+	// settingWS5AutoDispatch (workstream 5 — independent verifier): when on, the
+	// engine auto-creates a verifier intent for each goal-closing finding and holds
+	// task completion until those reproductions settle. Off by default, so existing
+	// single-actor flows are unchanged; takes effect only when an enabled
+	// role='worker' "verifier" profile is installed (otherwise there is nothing to
+	// dispatch to and the engine leaves completion alone).
+	settingWS5AutoDispatch = "ws5_auto_dispatch"
 	// defaultWebSearchBackend is used when web search is on but no backend was picked.
 	defaultWebSearchBackend = "ddgs"
 	// deepSeekWebSearchBackend borrows the active LLM profile instead of its own
@@ -531,6 +538,9 @@ const (
 const (
 	defaultTrafficCapture      = true
 	defaultAgentTrafficBinding = true
+	// defaultWS5AutoDispatch keeps the independent-verifier auto-dispatch off until
+	// an operator opts in (behaviour-neutral default).
+	defaultWS5AutoDispatch = false
 )
 
 // ConcurrencyLimit returns whether the simultaneous-running-task cap is enabled and

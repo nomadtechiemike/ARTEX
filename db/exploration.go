@@ -1398,6 +1398,54 @@ LIMIT 1`, s.expID, RelYields, findingID).Scan(&src)
 	return src, err
 }
 
+// GoalClosingFindingsWithoutVerifier returns the ids of finding nodes that close
+// a goal in this exploration (they are the source of a `proves` edge to a goal
+// node) and do not yet have a verification intent scoped to them (no intent node
+// whose payload origin_finding names the finding). It is the workstream-5
+// auto-dispatch query: each returned finding needs an independent verifier run.
+// A finding that proved a goal passed prove_goal's validity checks at proof time,
+// so no extra status filter is applied here.
+func (s *ExplorationStore) GoalClosingFindingsWithoutVerifier() ([]int64, error) {
+	rows, err := s.db.QueryContext(context.Background(), `SELECT DISTINCT e.src_id
+FROM exploration_edges e
+JOIN exploration_nodes f ON f.id = e.src_id AND f.exploration_id = e.exploration_id AND f.kind = $2
+JOIN exploration_nodes g ON g.id = e.dst_id AND g.exploration_id = e.exploration_id AND g.kind = $3
+WHERE e.exploration_id = $1 AND e.rel = $4
+  AND NOT EXISTS (
+    SELECT 1 FROM exploration_nodes i
+    WHERE i.exploration_id = $1 AND i.kind = $5
+      AND (i.payload->>'origin_finding') = e.src_id::text
+  )
+ORDER BY e.src_id`, s.expID, KindFinding, KindGoal, RelProves, KindIntent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// OpenVerifierIntentCount counts the verification intents of this exploration that
+// have not settled yet (state open/running/blocked/paused and carrying an
+// origin_finding). The engine holds task completion while this is > 0 so an
+// auto-dispatched verifier actually runs before the task ends (workstream 5).
+func (s *ExplorationStore) OpenVerifierIntentCount() (int, error) {
+	var n int
+	err := s.db.QueryRowContext(context.Background(), `SELECT count(*)
+FROM exploration_nodes
+WHERE exploration_id=$1 AND kind=$2
+  AND state IN ('open','running','blocked','paused')
+  AND coalesce(payload->>'origin_finding','') <> ''`, s.expID, KindIntent).Scan(&n)
+	return n, err
+}
+
 // FactOnlyIntent is one intent that yielded facts and no finding — the measurable
 // form of «proved but not registered».
 type FactOnlyIntent struct {

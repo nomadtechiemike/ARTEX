@@ -1436,6 +1436,81 @@ func (e *Engine) queueCompletionRetry(t *Task) {
 	t.Notify()
 }
 
+// ws5VerifierProfile is the seeded role='worker' profile key that performs
+// independent reproduction of a finding (workstream 5).
+const ws5VerifierProfile = "verifier"
+
+// ws5VerifierIntentPriority ranks an auto-dispatched verifier intent high so a
+// free worker claims it promptly (matches the manual proof seed).
+const ws5VerifierIntentPriority = 8
+
+// ws5HoldForVerification implements workstream-5 auto-dispatch. When the setting
+// is on and a selectable "verifier" profile exists, it creates an independent
+// verifier intent for every goal-closing finding that has none yet, then reports
+// whether any verifier intent is still unsettled. The engine calls it just before
+// completing a task whose goals are all met: a true result holds completion — the
+// task stays running (not terminal), a worker claims the verifier intent, and a
+// later planning round completes once the reproductions settle. It never changes
+// a goal's proven state; requiring an independent reproduction before a finding
+// counts as confirmed is V3, a separate gate. Fails open to "do not hold" on any
+// error, so verification can never wedge a task that would otherwise complete.
+func (e *Engine) ws5HoldForVerification(t *Task) bool {
+	if !boolSettingOrFailClosed(e.m.pg, settingWS5AutoDispatch, defaultWS5AutoDispatch) {
+		return false
+	}
+	if !agent.WorkerProfileSelectable(ws5VerifierProfile) {
+		return false // no verifier profile installed: nothing to dispatch to
+	}
+	n, err := e.autoDispatchVerifiers(t)
+	if err != nil {
+		log.Printf("[ws5] task %s verifier auto-dispatch error (not holding completion): %v", t.ID, err)
+		return false
+	}
+	open, err := t.Store.OpenVerifierIntentCount()
+	if err != nil {
+		log.Printf("[ws5] task %s open-verifier count error (not holding completion): %v", t.ID, err)
+		return false
+	}
+	if open > 0 {
+		log.Printf("[ws5] task %s holding completion: %d verifier reproduction(s) pending (%d newly dispatched)", t.ID, open, n)
+	}
+	return open > 0
+}
+
+// autoDispatchVerifiers creates an independent verifier intent for each
+// goal-closing finding that lacks one. The new intent carries profile=verifier
+// and origin_finding=<finding> and is linked finding --derived_from--> intent, so
+// the verifier reproduces from the recorded claim and its bound traffic (the V2
+// contract, identical to the planner's add_intent path). A fresh intent id is by
+// construction different from the finding's finder intent, so the independence
+// invariant holds; the worker's own check is the backstop. Returns the count
+// created.
+func (e *Engine) autoDispatchVerifiers(t *Task) (int, error) {
+	findings, err := t.Store.GoalClosingFindingsWithoutVerifier()
+	if err != nil {
+		return 0, err
+	}
+	created := 0
+	for _, f := range findings {
+		payload := map[string]any{
+			"summary":        fmt.Sprintf("Independently reproduce goal-closing finding #%d: replay its recorded proof (baseline → attack → diff) and judge honestly whether it reproduces or is a false positive.", f),
+			"profile":        ws5VerifierProfile,
+			"origin_finding": f,
+		}
+		id, err := t.Store.AddIntent(payload, ws5VerifierIntentPriority, nil, "verifier-autodispatch")
+		if err != nil {
+			return created, err
+		}
+		if err := t.Store.Link(f, db.RelDerivedFrom, id); err != nil {
+			return created, err
+		}
+		e.emitActivity(t, db.Activity{Worker: "planner", Kind: "note",
+			Summary: fmt.Sprintf("WS5: auto-dispatched verifier intent #%d to independently reproduce goal-closing finding #%d", id, f)})
+		created++
+	}
+	return created, nil
+}
+
 // quietSkipEdge reports whether an edge-triggered planning round should be
 // dropped (#79): the open-goal set is unchanged since the last completed round
 // AND active work exists (open or running intents). Fails open (false) on any
@@ -1938,6 +2013,14 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			t.RequeueTransientHints(triggers)
 		case met:
 			log.Printf("[planner] task %s judged all goals met: %q", t.ID, reason)
+			// Workstream 5: before completing, auto-dispatch an independent verifier
+			// for each goal-closing finding and hold completion until those
+			// reproductions settle (opt-in; no-op when the setting is off or no
+			// verifier profile exists). The task stays running so a worker claims the
+			// verifier intent; a later round, triggered when it settles, completes.
+			if e.ws5HoldForVerification(t) {
+				break
+			}
 			// All goals met → persist the task state as done (the frontend DTO shows this terminal state first).
 			// The write is fenced on the goals still being settled: a goal
 			// reopened after the planner read them as settled (for example
