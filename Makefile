@@ -10,7 +10,7 @@
 DEV := docker compose -p artex-dev --env-file .env.dev \
 	-f docker-compose.yml -f docker-compose.dev.yml
 
-.PHONY: dev-up dev-build dev-restart dev-down dev-logs dev-ps dev-psql help
+.PHONY: dev-up dev-build dev-restart dev-down dev-logs dev-ps dev-psql dev-status dev-nuke help
 
 help: ## List dev targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -37,3 +37,20 @@ dev-ps: ## Show dev stack containers
 
 dev-psql: ## Open a psql shell on the dev database
 	docker exec -it artex-dev-postgres-1 psql -U artex -d artex
+
+dev-status: ## Show EVERY artex container (incl. strays) + any live worker LLM processes
+	@echo "== all artex-* containers (running + stopped) =="
+	@docker ps -a --filter 'name=artex' \
+		--format 'table {{.Names}}\t{{.Status}}\t{{.Image}}' || true
+	@echo
+	@echo "== live worker/planner LLM processes (should be none when idle) =="
+	@p=$$(pgrep -af 'claude-agent-sdk-linux-x64/claude|claude-bridge/dist/main' | grep -v 'sh -c'); \
+		if [ -n "$$p" ]; then echo "$$p" | sed 's/--allowedTools.*//'; else echo "  none"; fi
+
+dev-nuke: ## Full teardown: dev-down + remove ALL stray artex containers, then verify
+	-$(DEV) down
+	-@docker rm -f $$(docker ps -aq --filter 'name=artex-worker' \
+		--filter 'name=artex-vpn' --filter 'name=artex-testpg') 2>/dev/null
+	@echo "== remaining artex containers (want: none) =="
+	@docker ps --filter 'name=artex' --format '{{.Names}} {{.Status}}' \
+		| grep . || echo "  clean — nothing ARTEX running"

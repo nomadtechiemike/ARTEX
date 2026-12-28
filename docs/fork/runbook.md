@@ -31,7 +31,15 @@ make dev-logs      # follow panel log
 make dev-ps        # list dev containers
 make dev-psql      # psql on the dev DB
 make dev-down      # stop + remove (DB volume kept)
+make dev-status    # EVERY artex container (incl. strays) + any live worker LLM processes
+make dev-nuke      # full teardown: dev-down + remove all stray artex containers, then verify
 ```
+
+> **The panel does NOT show docker containers** — `system/` covers agents, LLM,
+> intercept, logs, tools, etc., but nothing at the infra level. So a stray
+> container (or a recovery-planner loop burning LLM quota) is invisible in the
+> UI. `make dev-status` is the real "is anything left running?" check; run it
+> before you walk away. `make dev-nuke` guarantees a clean stop.
 
 Full invocation (when a Makefile target doesn't cover it):
 
@@ -43,14 +51,14 @@ docker compose -p artex-dev --env-file .env.dev \
 ### Clean shutdown / "stop everything ARTEX"
 
 ```bash
-make dev-down
-docker rm -f $(docker ps -aq --filter 'name=artex-worker') 2>/dev/null   # stray sandboxes
-docker ps --filter 'name=artex'                                           # verify empty
+make dev-nuke     # dev-down + remove stray workers/vpn/testpg + verify none left
+make dev-status   # confirm: "clean — nothing ARTEX running" + "none" live LLM procs
 ```
 
-`make dev-down` only removes containers in its own compose project. Containers
-started by a now-deleted overlay, or stray worker sandboxes, are **not** in that
-project and must be removed by name (see the VPN-orphan entry below).
+`make dev-down` alone only removes containers in its own compose project.
+Containers started by a now-deleted overlay, or stray worker sandboxes, are
+**not** in that project — `dev-nuke` removes them by name (see the VPN-orphan
+entry below).
 
 ### Check migrations applied (both tracks)
 
