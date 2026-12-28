@@ -189,9 +189,9 @@ func TestBuiltinWorkerProfilesCatalog(t *testing.T) {
 	if verifier == nil {
 		t.Fatal("verifier profile not found")
 	}
-	for _, must := range []string{"reproduce", "baseline", "unverified"} {
-		if !strings.Contains(strings.ToLower(verifier.Prompt), must) {
-			t.Fatalf("verifier prompt should mention %q (its reproduction contract)", must)
+	for _, must := range []string{"reproduce", "baseline", "unverified", "get_finding_traffic", "bind_finding_traffic"} {
+		if !strings.Contains(strings.ToLower(verifier.Prompt), strings.ToLower(must)) {
+			t.Fatalf("verifier prompt should mention %q (its reproduction/evidence-replay contract)", must)
 		}
 	}
 }

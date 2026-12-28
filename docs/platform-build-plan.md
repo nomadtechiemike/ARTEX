@@ -205,11 +205,18 @@ branch, reviewed, before the next starts.
   finding's finder, the specialist profile is dropped and the run degrades to the
   base worker rather than self-verify). Unit + PG-backed tests green; rebuilt
   panel verified live on the dev stack.
-- [ ] **WS5 next:** V2 — the reproduction protocol: surface the origin finding's
-  recorded evidence to the verifier run and wire the baseline → attack → diff
-  binding over the existing `bind_finding_traffic` roles, validated against Juice
-  Shop (a known-true finding reproduces; a fabricated one comes back
-  `unverified`/`false_positive`).
+- [x] **M6 / WS5 — V2 execution contract done** (branch `feat/worker-profiles`):
+  a validated `origin_finding` is linked `derived_from → intent` at `add_intent`,
+  so the finding surfaces to the verifier through the existing `intent_references`
+  machinery; the verifier prompt directs reading the finding's bound traffic
+  (`get_finding_traffic`, the baseline/proof to replay) and re-binding the
+  reproduction (`bind_finding_traffic`). Behaviour-neutral (opt-in via
+  `origin_finding`). Unit + PG tests green; full agent + db suites green.
+- [ ] **WS5 next:** V2 **live validation** (a bounded verifier worker run against a
+  real finding — known-true reproduces, fabricated comes back unverified) then the
+  **auto-dispatch** slice (planner creates verifier intents for goal-closing
+  findings — the one behaviour-changing part, gated on the live run). Then V3
+  (confirm gate) and V4 (attempt bound / Reflector).
 - [x] **Isolated dev-stack tooling** (branch `feat/worker-profiles`): a top-level
   `Makefile` (`make dev-up`/`dev-restart`/`dev-logs`/`dev-psql`/`dev-down`) and a
   README "Isolated Docker dev stack" section bake in the mandatory

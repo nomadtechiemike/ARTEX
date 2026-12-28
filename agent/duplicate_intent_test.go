@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -146,13 +148,17 @@ func TestAddIntentOriginFinding(t *testing.T) {
 	}
 	tools := NewToolSet(es, "planner")
 
-	// Helper: create an intent, return its stored payload.
-	payloadOf := func(res string) map[string]any {
+	// Helper: parse the created intent id, and read its stored payload.
+	createdID := func(res string) int64 {
 		t.Helper()
 		id, err := strconv.ParseInt(strings.TrimPrefix(res, "intent created: "), 10, 64)
 		if err != nil {
 			t.Fatalf("parse created id from %q: %v", res, err)
 		}
+		return id
+	}
+	payloadOf := func(id int64) map[string]any {
+		t.Helper()
 		n, err := es.GetNode(id)
 		if err != nil || n == nil {
 			t.Fatalf("read intent %d: %v", id, err)
@@ -169,12 +175,22 @@ func TestAddIntentOriginFinding(t *testing.T) {
 	if ok.IsError {
 		t.Fatal(ok.Flatten())
 	}
-	p := payloadOf(ok.Flatten())
+	okID := createdID(ok.Flatten())
+	p := payloadOf(okID)
 	if got, want := p["origin_finding"], float64(finding); got != want {
 		t.Fatalf("origin_finding stored = %v, want %v", got, want)
 	}
 	if _, bad := p["origin_finding_shadow_warning"]; bad {
 		t.Fatalf("real finding should not produce a shadow warning: %v", p["origin_finding_shadow_warning"])
+	}
+	// V2: the finding is linked as referenced evidence, so it surfaces in the
+	// verifier's intent_references through the existing machinery.
+	refs, _, _, err := es.IntentReferenceIDs(context.Background(), okID, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(refs, finding) {
+		t.Fatalf("origin finding %d not surfaced as an intent reference of %d: %v", finding, okID, refs)
 	}
 
 	// Bogus id → dropped with a shadow warning, intent still created.
@@ -182,7 +198,7 @@ func TestAddIntentOriginFinding(t *testing.T) {
 	if bogus.IsError {
 		t.Fatalf("bogus origin_finding should not fail the intent: %s", bogus.Flatten())
 	}
-	pb := payloadOf(bogus.Flatten())
+	pb := payloadOf(createdID(bogus.Flatten()))
 	if _, set := pb["origin_finding"]; set {
 		t.Fatalf("bogus origin_finding must not be stored: %v", pb["origin_finding"])
 	}

@@ -1547,9 +1547,11 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	// under a specialist (verifier) profile — here it is validated and recorded,
 	// and the independence invariant (a finding is not proven by its own finder) is
 	// enforced at profile resolution in the worker.
+	var originFinding int64
 	if origin := pid(it.OriginFinding); origin > 0 {
 		if n, err := t.ts.GetNode(origin); err == nil && n != nil && n.Kind == db.KindFinding {
 			payload["origin_finding"] = origin
+			originFinding = origin
 		} else {
 			payload["origin_finding_shadow_warning"] = fmt.Sprintf("origin_finding %d is not an existing finding in this task and was ignored", origin)
 		}
@@ -1568,6 +1570,16 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	// "multiple facts combine into one new intent" is expressible.
 	for _, parent := range parents {
 		_ = t.ts.Link(parent, db.RelDerivedFrom, id)
+	}
+	// A verification intent's origin finding is handed to the verifier as explicit
+	// referenced evidence (workstream 5, V2): linking it derived_from → intent makes
+	// the finding surface in the worker's intent_references block through the same
+	// machinery as any parent, so the verifier reproduces from the recorded claim
+	// and its bound traffic (get_finding_traffic) rather than re-discovering. The
+	// edge key is (exploration, src, rel, dst); a repeat link (e.g. the planner also
+	// passed it as a parent) is an idempotent no-op.
+	if originFinding > 0 {
+		_ = t.ts.Link(originFinding, db.RelDerivedFrom, id)
 	}
 	// a top-level intent (no explicit parent) connects to the origin fact, so every
 	// intent still traces back to a fact node — at task start the only fact is the

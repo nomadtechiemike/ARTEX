@@ -126,10 +126,26 @@ tiers reinforce each other.
    `TestAddIntentOriginFinding`) and the rebuilt panel verified live on the dev
    stack. The *origin finding → verifier's reproduction context* wiring (surfacing
    the finding's recorded evidence to the verifier run) is V2's job.
-2. **V2 — reproduction protocol.** The verifier prompt + the baseline/attack/diff
-   binding flow over existing `bind_finding_traffic` roles. Validated against
-   Juice Shop (a known-true SQLi/XSS reproduces; a fabricated claim comes back
-   `unverified`/`false_positive`).
+2. **V2 — reproduction protocol.**
+   - **Execution contract ✅ Done.** A validated `origin_finding` is linked
+     `derived_from → intent` at the `add_intent` write path, so the finding
+     surfaces to the verifier run through the existing `intent_references`
+     machinery (no parallel evidence path). The verifier prompt now directs the
+     run to read the finding's `node_detail` + its bound traffic via
+     `get_finding_traffic` (the original baseline/proof to replay) and to re-bind
+     the reproduction with `bind_finding_traffic` roles (baseline/proof/
+     verification). Behaviour-neutral: only an intent that opts in via
+     `origin_finding` is affected. Unit + PG tests (`TestAddIntentOriginFinding`
+     asserts the finding surfaces as an intent reference; catalog test pins the
+     evidence-replay contract in the prompt).
+   - **Live validation (pending).** Against Juice Shop (or an existing dev-stack
+     finding): a known-true finding reproduces (`reproduced`), a fabricated claim
+     comes back `unverified`/`false_positive`. Needs a bounded live worker run;
+     deferred to an explicit go-ahead.
+   - **Auto-dispatch (pending, own slice).** The planner creating a verifier
+     intent for goal-closing findings. This is the one behaviour-changing part and
+     is gated on the live validation above. Recommended policy: auto for
+     goal-closing findings, operator-triggered for the rest.
 3. **V3 — the confirm gate.** Extend the finding-status approval rule so
    `confirmed` requires an independent `reproduced`. Off by default behind config
    so existing single-actor flows are unchanged until an operator turns it on.
