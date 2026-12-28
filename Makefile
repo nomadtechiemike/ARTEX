@@ -50,7 +50,9 @@ dev-status: ## Show EVERY artex container (incl. strays) + any live worker LLM p
 dev-nuke: ## Full teardown: dev-down + remove ALL stray artex containers, then verify
 	-$(DEV) down
 	-@docker rm -f $$(docker ps -aq --filter 'name=artex-worker' \
-		--filter 'name=artex-vpn' --filter 'name=artex-testpg') 2>/dev/null
+		--filter 'name=artex-egress' --filter 'name=artex-vpn' \
+		--filter 'name=artex-testpg') 2>/dev/null
+	-@docker network rm capture-net 2>/dev/null
 	@echo "== remaining artex containers (want: none) =="
 	@docker ps --filter 'name=artex' --format '{{.Names}} {{.Status}}' \
 		| grep . || echo "  clean — nothing ARTEX running"
